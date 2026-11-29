@@ -95,6 +95,12 @@ impl Default for KissIfaceConfig {
 
 /// Writer that sends KISS-framed data over a serial port.
 /// Handles flow control: when enabled, queues packets until CMD_READY.
+///
+/// A failed write is returned, not retried: the async writer worker it is
+/// wrapped in then takes the interface down (upstream 20bd15cd takes its
+/// Android KISS interface offline on a write error). Only the reader
+/// reopens the port and hands the driver a new writer, so a write error
+/// cannot start a second reconnect loop.
 struct KissWriter {
     confirmed_pending: Option<Vec<u8>>,
     file: std::fs::File,
