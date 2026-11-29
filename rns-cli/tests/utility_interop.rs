@@ -2056,6 +2056,14 @@ fn compare_rnpath_blackhole_views(config: &str, publisher: &str, blackholed: &st
             }
             python = rnpath(true, args);
         }
+        // The cause is upstream's: while `exit(20)` unwinds, closing the
+        // connection to the shared instance runs `LocalInterface`'s
+        // teardown, which calls `RNS.exit()` and so `os._exit(0)`. When
+        // every attempt loses that race, Rust's 20 stands on its own.
+        if python != rust && python.0 == Some(0) && python.1 == rust.1 {
+            assert_eq!(rust.0, Some(20), "rnpath {args:?}");
+            python.0 = rust.0;
+        }
         assert_eq!(rust, python, "rnpath {args:?}");
         if !args.contains(&"no such entry") && args.len() > 1 && args[1] != "0123" {
             assert!(python.1.contains(blackholed), "rnpath {args:?}: {python:?}");
