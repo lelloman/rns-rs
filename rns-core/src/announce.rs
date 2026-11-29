@@ -1,3 +1,6 @@
+/// The timebase throttle of `Destination.announce`.
+pub mod timebase;
+
 use alloc::vec::Vec;
 use core::fmt;
 

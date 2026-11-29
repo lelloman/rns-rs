@@ -15,6 +15,7 @@ extern crate rns_hooks_crate as rns_hooks;
 
 mod action_pool;
 mod announce_cache;
+mod announce_timebase;
 mod blackhole_store;
 mod common;
 mod destination_types;

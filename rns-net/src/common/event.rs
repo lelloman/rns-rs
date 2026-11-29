@@ -17,6 +17,40 @@ pub use queries::{
     MAX_PROBE_PAYLOAD_SIZE,
 };
 pub use reports::StampedLinkKeys;
+
+/// An announce of the driver's own destinations that the timebase gate of
+/// `Destination.announce` deferred (bd1024ff), retried by the driver after
+/// the deferral. Internal to the driver.
+pub struct DeferredAnnounce(pub(crate) DeferredAnnounceKind);
+
+/// Which driver announce a [`DeferredAnnounce`] retries.
+#[derive(Debug)]
+pub(crate) enum DeferredAnnounceKind {
+    /// The periodic announce of a built-in destination.
+    Builtin {
+        /// The built-in destination.
+        dest_hash: [u8; 16],
+    },
+    /// An interface discovery announce, with the app data it was built
+    /// with.
+    Discovery {
+        /// The discovery destination.
+        dest_hash: [u8; 16],
+        /// The interface the announce describes.
+        interface_name: String,
+        /// The stamped discovery app data.
+        app_data: Vec<u8>,
+    },
+}
+
+impl DeferredAnnounceKind {
+    /// The destination the deferred announce belongs to.
+    pub(crate) fn dest_hash(&self) -> [u8; 16] {
+        match self {
+            Self::Builtin { dest_hash } | Self::Discovery { dest_hash, .. } => *dest_hash,
+        }
+    }
+}
 pub use reports::{
     BackboneInterfaceEntry, BackbonePeerHookEvent, BackbonePeerStateEntry, BlackholeInfo,
     DestinationStampInfo, HookInfo, KnownDestinationEntry, LinkDistributionEntry, LinkInfoEntry,
@@ -513,6 +547,9 @@ pub enum Event {
     /// A path request stamp ground by the stamper worker; the driver builds
     /// and sends the request.
     SendStampedPathRequest(Box<crate::stamper::StampedPathRequest>),
+    /// The timebase deferral of a built-in or interface discovery announce
+    /// has elapsed; the driver retries it. Internal to the driver.
+    RetryDeferredAnnounce(Box<DeferredAnnounce>),
     /// The stamper persisted the stamp of a built-in destination; the
     /// driver sends that destination's announce.
     DestinationStampReady {

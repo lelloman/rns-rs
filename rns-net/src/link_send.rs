@@ -554,7 +554,14 @@ mod tests {
         ));
         completion.finish(Ok(()));
         block_on(announce).unwrap();
-        let receipt = node.try_announce(&announce_dest, &identity, None).unwrap();
+        // Another destination: announcing `announce_dest` again in the same
+        // second would be deferred by its timebase gate (bd1024ff).
+        let other_dest = crate::Destination::single_in(
+            "confirmed",
+            &["announce", "other"],
+            crate::IdentityHash(*identity.hash()),
+        );
+        let receipt = node.try_announce(&other_dest, &identity, None).unwrap();
         let Event::SendOutboundTracked { completion, .. } = rx.try_recv().unwrap() else {
             panic!("expected tracked announce")
         };

@@ -4176,7 +4176,9 @@ fn test_rapid_announces() {
 
     std::thread::sleep(SETTLE);
 
-    // Fire 10 rapid announces
+    // Fire 10 rapid announces. Since upstream bd1024ff the first goes out,
+    // the second is deferred by 2.5 s and the rest are dropped, without an
+    // error to the caller.
     for i in 0..10 {
         let data = format!("rapid-{}", i);
         alice_node

@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use rns_core::transport::types::InterfaceId;
 
 pub use crate::common::event::{direct_link_reason_name, query};
-pub use crate::common::event::{AnnounceReplay, DeferredSend, Event, StampedLinkKeys};
+pub use crate::common::event::{
+    AnnounceReplay, DeferredAnnounce, DeferredSend, Event, StampedLinkKeys,
+};
 pub use crate::common::event::{
     BackboneInterfaceEntry, BackbonePeerHookEvent, BackbonePeerPoolMemberStatus,
     BackbonePeerPoolStatus, BackbonePeerStateEntry, BlackholeInfo, DestinationStampInfo,
@@ -272,6 +274,7 @@ impl QueueState {
 struct QueueShared {
     local_ratchets: crate::local_ratchet::Registry,
     link_request_costs: crate::stamps::LinkRequestCosts,
+    announce_timebases: crate::announce_timebase::AnnounceTimebases,
     link_sends: Arc<crate::link_send::SendPool>,
     /// Link and interface statistics the driver publishes for readers that
     /// must not queue behind other events.
@@ -579,6 +582,12 @@ impl EventSender {
     /// builder and the link manager.
     pub(crate) fn link_request_costs(&self) -> &crate::stamps::LinkRequestCosts {
         &self.shared.link_request_costs
+    }
+
+    /// The timebase of the latest announce of each local destination,
+    /// shared by everything that builds announces.
+    pub(crate) fn announce_timebases(&self) -> &crate::announce_timebase::AnnounceTimebases {
+        &self.shared.announce_timebases
     }
 
     pub(crate) fn link_send_pool(&self) -> &Arc<crate::link_send::SendPool> {
@@ -1297,6 +1306,7 @@ pub(crate) fn try_channel_with_queue_capacities(
     let shared = Arc::new(QueueShared {
         local_ratchets: Default::default(),
         link_request_costs: Default::default(),
+        announce_timebases: Default::default(),
         link_sends: crate::link_send::SendPool::new(control_capacity),
         state_snapshot: Default::default(),
         async_waiters: Mutex::new(Vec::new()),

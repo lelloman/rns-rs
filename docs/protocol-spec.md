@@ -341,7 +341,18 @@ If a ratchet key is present, it becomes the newest known ratchet for the
 destination.
 
 `random_hash` is a 10-byte freshness discriminator used by transport nodes to
-reject repeated announces.
+reject repeated announces. Its first five bytes are random and its last five
+carry the emission time in whole seconds since the epoch, big-endian; path
+selection only replaces a path with an announce whose emission second is
+strictly newer.
+
+An emitter therefore never sends two announces of one destination with the
+same emission second. The emission second of the latest announce built for
+a destination, path responses included, is its announce timebase. An
+announce that is not a path response, emitted while the current second is
+not past that timebase, is deferred by 2.5 seconds and then checked again;
+while one deferral waits, any further such announce is dropped. Path
+responses are never deferred.
 
 ### 10.1 Announce Stamp Extension
 

@@ -396,6 +396,11 @@ impl Driver {
             .ok()?
             .as_secs();
         random_hash[5..10].copy_from_slice(&now_secs.to_be_bytes()[3..8]);
+        // `self.announce_timebase = announce_timebase` (bd1024ff): a path
+        // response is built by `_announce` too.
+        self.event_tx
+            .announce_timebases()
+            .record(*dest_hash, now_secs);
 
         let owner = crate::sync::lock_or_recover(self.event_tx.local_ratchets(), "local ratchets")
             .get(dest_hash)

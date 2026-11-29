@@ -107,10 +107,7 @@ pub(crate) fn build_announce_packet(
     // Bytes [5:10] must be the emission timestamp (seconds since epoch,
     // big-endian, truncated to 5 bytes) so that path table dedup can
     // compare announce freshness.  Matches Python: int(time.time()).to_bytes(5, "big")
-    let now_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+    let now_secs = crate::announce_timebase::now_secs();
     random_hash[5..10].copy_from_slice(&now_secs.to_be_bytes()[3..8]);
 
     let owner = crate::sync::lock_or_recover(tx.local_ratchets(), "local ratchets")
@@ -217,12 +214,281 @@ pub(crate) fn build_announce_packet(
     Ok((packet, replay))
 }
 
+/// `self.announce_timebase = announce_timebase` (bd1024ff) for an announce
+/// the driver has taken: the emission second its random blob carries. It is
+/// recorded on admission, not when the packet is built, so an announce that
+/// the API refused (`QueueFull`, a cancelled future) leaves no trace.
+pub(crate) fn record_announce_timebase(tx: &EventSender, packet: &rns_core::packet::RawPacket) {
+    let blob = rns_core::constants::KEYSIZE / 8 + rns_core::constants::NAME_HASH_LENGTH / 8;
+    let Some(random_hash) = packet
+        .data()
+        .get(blob..blob + 10)
+        .and_then(|bytes| <&[u8; 10]>::try_from(bytes).ok())
+    else {
+        return;
+    };
+    tx.announce_timebases().record(
+        packet.destination_hash,
+        rns_core::transport::pathfinder::timebase_from_random_blob(random_hash),
+    );
+}
+
+/// Hand a built announce to the driver, as `announce_packet.send()`: with a
+/// completion as a tracked send, without one as a queued send that also
+/// stores the shared-instance replay. False when the driver is gone.
+pub(crate) fn submit_announce(
+    tx: &EventSender,
+    packet: rns_core::packet::RawPacket,
+    dest_type: u8,
+    replay: Option<Box<crate::common::event::AnnounceReplay>>,
+    completion: Option<crate::link_send::Completion>,
+) -> bool {
+    let timebase_of = packet.clone();
+    let result = match completion {
+        Some(completion) => tx.send(Event::SendOutboundTracked {
+            raw: packet.raw,
+            dest_type,
+            replay,
+            completion,
+            proof_key: None,
+        }),
+        None => {
+            let stored = match replay {
+                Some(replay) => tx.send(Event::StoreSharedAnnounce {
+                    dest_hash: replay.dest_hash,
+                    name_hash: replay.name_hash,
+                    identity_prv_key: replay.identity_prv_key,
+                    app_data: replay.app_data,
+                }),
+                None => Ok(()),
+            };
+            stored.and_then(|_| {
+                tx.send(Event::SendOutbound {
+                    raw: packet.raw,
+                    dest_type,
+                    attached_interface: None,
+                })
+            })
+        }
+    };
+    if result.is_ok() {
+        record_announce_timebase(tx, &timebase_of);
+    }
+    result.is_ok()
+}
+
+/// Whether `Destination.announce` would hand this announce to the stamper:
+/// destination stamping is on and no persisted stamp reaches the
+/// destination's target value (Destination.py `_announce`).
+fn announce_needs_stamp(
+    stamp_destinations: bool,
+    stamper: Option<&Arc<crate::stamper::Stamper>>,
+    stamp_store: Option<&crate::stamps::DestinationStampStore>,
+    targets: crate::stamper::StampTargets,
+    dest: &crate::destination::Destination,
+    identity: &Identity,
+) -> bool {
+    if !stamp_destinations || stamper.is_none() {
+        return false;
+    }
+    let (Some(store), Some(public_key)) = (stamp_store, identity.get_public_key()) else {
+        return false;
+    };
+    let name_hash = rns_core::destination::name_hash(
+        &dest.app_name,
+        &dest.aspects.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+    );
+    let material =
+        rns_core::stamp::destination_stamp_material(&dest.hash.0, &public_key, &name_hash);
+    store
+        .load(&dest.hash.0, &material, targets.destination_target(dest))
+        .is_none()
+}
+
+/// `Transport.enqueue_stamped_announce`: the worker grinds the stamp and
+/// emits the announce; a full queue drops it.
+fn enqueue_stamped_announce(
+    stamper: Option<&Arc<crate::stamper::Stamper>>,
+    dest: &crate::destination::Destination,
+    identity: &Identity,
+    app_data: Option<&[u8]>,
+    completion: Option<crate::link_send::Completion>,
+) -> Result<(), crate::stamper::QueueFull> {
+    let stamper = stamper.ok_or(crate::stamper::QueueFull)?;
+    let identity_prv_key = identity
+        .get_private_key()
+        .ok_or(crate::stamper::QueueFull)?;
+    let result = stamper.enqueue_announce(crate::stamper::AnnounceStampJob {
+        dest: dest.clone(),
+        identity_prv_key,
+        app_data: app_data.map(|data| data.to_vec()),
+        completion,
+    });
+    if result.is_err() {
+        log::debug!(
+            "Stamp queue full, dropping announce for {:02x?}",
+            &dest.hash.0[..4]
+        );
+    }
+    result
+}
+
+/// What the timebase gate of `Destination.announce` did with an announce.
+pub(super) enum AnnounceGate {
+    /// Emit it now, with the completion it was given.
+    Emit(Option<crate::link_send::Completion>),
+    /// It was deferred; its retry owns the completion, if any.
+    Deferred,
+    /// It was dropped; the completion, if any, resolved `Interrupted`.
+    Dropped,
+}
+
+/// A node's announce configuration, held by the thread that retries a
+/// timebase-deferred announce.
+struct DeferredAnnouncer {
+    tx: EventSender,
+    stamp_store: Option<crate::stamps::DestinationStampStore>,
+    stamp_destinations: Arc<AtomicBool>,
+    stamp_targets: crate::stamper::StampTargets,
+    stamper: Option<Arc<crate::stamper::Stamper>>,
+}
+
+impl DeferredAnnouncer {
+    /// Upstream's deferral job: `self.announce(...)` again, which passes the
+    /// gate in a newer second and drops otherwise, then the `finally` that
+    /// releases the deferral.
+    fn retry(
+        self,
+        dest: crate::destination::Destination,
+        identity_prv_key: [u8; 64],
+        app_data: Option<Vec<u8>>,
+        completion: Option<crate::link_send::Completion>,
+    ) {
+        let timebases = self.tx.announce_timebases().clone();
+        let dest_hash = dest.hash.0;
+        match timebases.admit(&dest_hash, crate::announce_timebase::now_secs()) {
+            crate::announce_timebase::Admission::Emit => {
+                let identity = Identity::from_private_key(&identity_prv_key);
+                self.dispatch(&dest, &identity, app_data.as_deref(), completion);
+            }
+            crate::announce_timebase::Admission::Defer
+            | crate::announce_timebase::Admission::Drop => {
+                crate::announce_timebase::log_dropped(&dest_hash);
+            }
+        }
+        timebases.finish_deferral(&dest_hash);
+    }
+
+    /// The dispatch after the gate: to the stamper when the destination
+    /// needs a stamp, otherwise `_announce` and send.
+    fn dispatch(
+        &self,
+        dest: &crate::destination::Destination,
+        identity: &Identity,
+        app_data: Option<&[u8]>,
+        completion: Option<crate::link_send::Completion>,
+    ) {
+        let stamp_destinations = self.stamp_destinations.load(Ordering::Relaxed);
+        if announce_needs_stamp(
+            stamp_destinations,
+            self.stamper.as_ref(),
+            self.stamp_store.as_ref(),
+            self.stamp_targets,
+            dest,
+            identity,
+        ) {
+            let _ = enqueue_stamped_announce(
+                self.stamper.as_ref(),
+                dest,
+                identity,
+                app_data,
+                completion,
+            );
+            return;
+        }
+        match build_announce_packet(
+            &self.tx,
+            self.stamp_store.as_ref(),
+            stamp_destinations,
+            self.stamp_targets,
+            dest,
+            identity,
+            app_data,
+        ) {
+            Ok((packet, replay)) => {
+                let dest_type = dest.dest_type.to_wire_constant();
+                if !submit_announce(&self.tx, packet, dest_type, replay, completion) {
+                    log::debug!("Driver is gone, dropping timebase-deferred announce");
+                }
+            }
+            Err(_) => log::error!(
+                "Error while processing timebase-deferred announce for {:02x?}: announce could not be built",
+                &dest.hash.0[..4]
+            ),
+        }
+    }
+}
+
 impl RnsNode {
+    /// The timebase gate at the top of `Destination.announce` (bd1024ff),
+    /// for an announce that is not a path response. An announce in the
+    /// second the destination last announced in is deferred by 2.5
+    /// seconds, and dropped with a warning while one deferral already
+    /// waits; the completion of a dropped announce resolves `Interrupted`.
+    pub(super) fn gate_announce(
+        &self,
+        dest: &crate::destination::Destination,
+        identity: &Identity,
+        app_data: Option<&[u8]>,
+        completion: Option<crate::link_send::Completion>,
+    ) -> AnnounceGate {
+        use crate::announce_timebase::{self as timebase, Admission};
+        let timebases = self.tx.announce_timebases();
+        let dest_hash = dest.hash.0;
+        match timebases.admit(&dest_hash, timebase::now_secs()) {
+            Admission::Emit => AnnounceGate::Emit(completion),
+            Admission::Drop => {
+                timebase::log_dropped(&dest_hash);
+                AnnounceGate::Dropped
+            }
+            Admission::Defer => {
+                // Without a private key nothing can be signed: emit now so
+                // the build reports it, as it would without the gate.
+                let Some(identity_prv_key) = identity.get_private_key() else {
+                    timebases.finish_deferral(&dest_hash);
+                    return AnnounceGate::Emit(completion);
+                };
+                timebase::log_deferred(&dest_hash);
+                let announcer = DeferredAnnouncer {
+                    tx: self.tx.clone(),
+                    stamp_store: self.stamp_store.clone(),
+                    stamp_destinations: Arc::clone(&self.stamp_destinations),
+                    stamp_targets: self.stamp_targets,
+                    stamper: self.stamper.clone(),
+                };
+                let dest = dest.clone();
+                let app_data = app_data.map(<[u8]>::to_vec);
+                let release = timebases.clone();
+                timebase::spawn_deferral(
+                    move || announcer.retry(dest, identity_prv_key, app_data, completion),
+                    move || release.finish_deferral(&dest_hash),
+                );
+                AnnounceGate::Deferred
+            }
+        }
+    }
+
     /// Wait for capacity, then transmit an announcement on all selected local interfaces.
     ///
     /// Success means all selected writers accepted the complete packet, not
     /// remote delivery or subsequent relay. An error can follow partial delivery
     /// on one or more interfaces. No eligible interface returns `NoRoute`.
+    ///
+    /// As upstream's `Destination.announce`, an announce in the second the
+    /// destination last announced in (path responses included) would repeat
+    /// that announce's timebase, so it is sent 2.5 s later and this call
+    /// waits for it; while one such announce waits, a further one is dropped
+    /// and returns `Interrupted`.
     /// Cancelling before admission sends nothing; after admission, transmission
     /// continues. Shared-client replay metadata travels in the same admitted
     /// event as the packet, never in a separate event from a rejected send.
@@ -233,11 +499,19 @@ impl RnsNode {
         app_data: Option<&[u8]>,
     ) -> Result<(), crate::LinkSendError> {
         let permit = self.tx.link_send_pool().acquire().await?;
+        let (completion, receipt) = crate::link_send::Completion::new(permit);
+        // A deferred announce resolves the receipt when its retry has been
+        // written; a dropped one resolves it `Interrupted`.
+        let completion = match self.gate_announce(dest, identity, app_data, Some(completion)) {
+            AnnounceGate::Emit(Some(completion)) => completion,
+            AnnounceGate::Emit(None) | AnnounceGate::Deferred | AnnounceGate::Dropped => {
+                return receipt.await
+            }
+        };
         if self.announce_needs_stamp(dest, identity) {
             // Destination.announce with STAMP_DESTINATIONS and no stamp yet:
             // the stamper grinds it and submits the announce; the receipt
             // resolves when that announce has been written.
-            let (completion, receipt) = crate::link_send::Completion::new(permit);
             self.enqueue_stamped_announce(dest, identity, app_data, Some(completion))
                 .map_err(|_| crate::LinkSendError::QueueFull)?;
             return receipt.await;
@@ -245,21 +519,23 @@ impl RnsNode {
         let (packet, replay) = self
             .build_announce(dest, identity, app_data)
             .map_err(|_| crate::LinkSendError::PacketBuildFailed)?;
-        let (completion, receipt) = crate::link_send::Completion::new(permit);
+        let raw = packet.raw.clone();
         self.tx
             .send_async(Event::SendOutboundTracked {
-                raw: packet.raw,
+                raw,
                 dest_type: dest.dest_type.to_wire_constant(),
                 replay,
                 completion,
                 proof_key: None,
             })
             .await?;
+        record_announce_timebase(&self.tx, &packet);
         receipt.await
     }
 
     /// Try admission immediately; await the receipt for the exact same result
-    /// as `announce`. `QueueFull` guarantees nothing was admitted.
+    /// as `announce`, including its timebase deferral. `QueueFull` guarantees
+    /// nothing was admitted.
     pub fn try_announce(
         &self,
         dest: &crate::destination::Destination,
@@ -267,12 +543,20 @@ impl RnsNode {
         app_data: Option<&[u8]>,
     ) -> Result<crate::LinkSendReceipt, crate::LinkSendError> {
         let permit = self.tx.link_send_pool().try_acquire()?;
+        let (completion, receipt) = crate::link_send::Completion::new(permit);
+        // Timebase-deferred: the receipt resolves once the retry has been
+        // written. Dropped: it resolves `Interrupted`.
+        let completion = match self.gate_announce(dest, identity, app_data, Some(completion)) {
+            AnnounceGate::Emit(Some(completion)) => completion,
+            AnnounceGate::Emit(None) | AnnounceGate::Deferred | AnnounceGate::Dropped => {
+                return Ok(receipt)
+            }
+        };
         if self.announce_needs_stamp(dest, identity) {
             // Deferred to the stamper; the receipt resolves once the stamped
             // announce has been written, or with `Interrupted` if a newer
             // announce for the same destination replaces this one in the
             // queue.
-            let (completion, receipt) = crate::link_send::Completion::new(permit);
             self.enqueue_stamped_announce(dest, identity, app_data, Some(completion))
                 .map_err(|_| crate::LinkSendError::QueueFull)?;
             return Ok(receipt);
@@ -280,21 +564,25 @@ impl RnsNode {
         let (packet, replay) = self
             .build_announce(dest, identity, app_data)
             .map_err(|_| crate::LinkSendError::PacketBuildFailed)?;
-        let (completion, receipt) = crate::link_send::Completion::new(permit);
         self.try_confirmed_event(Event::SendOutboundTracked {
-            raw: packet.raw,
+            raw: packet.raw.clone(),
             dest_type: dest.dest_type.to_wire_constant(),
             replay,
             completion,
             proof_key: None,
         })?;
+        record_announce_timebase(&self.tx, &packet);
         Ok(receipt)
     }
 
     /// Build and broadcast an announce for a destination (queue-only compatibility API).
     ///
     /// Success means driver submission, not transmission. Use `announce`
-    /// or `try_announce` for confirmed local transmission.
+    /// or `try_announce` for confirmed local transmission. An announce
+    /// deferred by the timebase gate (see `announce`) is submitted 2.5 s
+    /// later; one dropped by it is only logged. Both return success, as
+    /// upstream's `Destination.announce` returns the same for them as for a
+    /// sent announce.
     ///
     /// The identity is used to sign the announce. Must be the identity that
     /// owns the destination (i.e. `identity.hash()` matches `dest.identity_hash`).
@@ -305,6 +593,13 @@ impl RnsNode {
         app_data: Option<&[u8]>,
     ) -> Result<(), SendError> {
         self.reject_new_work_if_draining()?;
+        // A timebase-deferred announce is submitted by its retry; a dropped
+        // one is only logged, and upstream's caller cannot tell either apart
+        // from a sent announce.
+        match self.gate_announce(dest, identity, app_data, None) {
+            AnnounceGate::Emit(_) => {}
+            AnnounceGate::Deferred | AnnounceGate::Dropped => return Ok(()),
+        }
         if self.announce_needs_stamp(dest, identity) {
             // Destination.announce with STAMP_DESTINATIONS and no stamp yet
             // queues the announce for background stamping and emission.
@@ -323,7 +618,9 @@ impl RnsNode {
                 })
                 .map_err(|_| SendError)?;
         }
-        self.send_raw(packet.raw, dest.dest_type.to_wire_constant(), None)
+        self.send_raw(packet.raw.clone(), dest.dest_type.to_wire_constant(), None)?;
+        record_announce_timebase(&self.tx, &packet);
+        Ok(())
     }
 
     pub(super) fn build_announce(
@@ -357,27 +654,14 @@ impl RnsNode {
         dest: &crate::destination::Destination,
         identity: &Identity,
     ) -> bool {
-        if !self.stamp_destinations.load(Ordering::Relaxed) || self.stamper.is_none() {
-            return false;
-        }
-        let (Some(store), Some(public_key)) =
-            (self.stamp_store.as_ref(), identity.get_public_key())
-        else {
-            return false;
-        };
-        let name_hash = rns_core::destination::name_hash(
-            &dest.app_name,
-            &dest.aspects.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
-        );
-        let material =
-            rns_core::stamp::destination_stamp_material(&dest.hash.0, &public_key, &name_hash);
-        store
-            .load(
-                &dest.hash.0,
-                &material,
-                self.stamp_targets.destination_target(dest),
-            )
-            .is_none()
+        announce_needs_stamp(
+            self.stamp_destinations.load(Ordering::Relaxed),
+            self.stamper.as_ref(),
+            self.stamp_store.as_ref(),
+            self.stamp_targets,
+            dest,
+            identity,
+        )
     }
 
     /// `Transport.enqueue_stamped_announce`: the worker grinds the stamp and
@@ -389,23 +673,7 @@ impl RnsNode {
         app_data: Option<&[u8]>,
         completion: Option<crate::link_send::Completion>,
     ) -> Result<(), crate::stamper::QueueFull> {
-        let stamper = self.stamper.as_ref().ok_or(crate::stamper::QueueFull)?;
-        let identity_prv_key = identity
-            .get_private_key()
-            .ok_or(crate::stamper::QueueFull)?;
-        let result = stamper.enqueue_announce(crate::stamper::AnnounceStampJob {
-            dest: dest.clone(),
-            identity_prv_key,
-            app_data: app_data.map(|data| data.to_vec()),
-            completion,
-        });
-        if result.is_err() {
-            log::debug!(
-                "Stamp queue full, dropping announce for {:02x?}",
-                &dest.hash.0[..4]
-            );
-        }
-        result
+        enqueue_stamped_announce(self.stamper.as_ref(), dest, identity, app_data, completion)
     }
 
     /// Share the driver's stamper and `STAMP_DESTINATIONS` flag, so this

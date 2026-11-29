@@ -41,7 +41,20 @@ impl Driver {
                 return;
             }
         };
+        self.send_discovery_announce(stamp_result.interface_name, app_data, now, true);
+    }
 
+    /// `self.discovery_destination.announce(app_data=app_data)`: send the
+    /// interface discovery announce for `interface_name`. With `gated`, the
+    /// timebase gate of `Destination.announce` applies first; the deferred
+    /// retry has already passed it.
+    pub(super) fn send_discovery_announce(
+        &mut self,
+        interface_name: String,
+        app_data: Vec<u8>,
+        now: f64,
+        gated: bool,
+    ) {
         // As upstream's `InterfaceAnnouncer`, the discovery destination
         // belongs to the network identity when one is configured, and to
         // the transport identity otherwise.
@@ -52,7 +65,7 @@ impl Driver {
         {
             Some(id) => id,
             None => {
-                log::warn!("Discovery: stamp ready but no transport identity");
+                log::warn!("Discovery: announce ready but no transport identity");
                 return;
             }
         };
@@ -65,8 +78,21 @@ impl Driver {
             &["discovery", "interface"],
             Some(identity_hash),
         );
+        if gated {
+            let deferred = crate::common::event::DeferredAnnounceKind::Discovery {
+                dest_hash: disc_dest,
+                interface_name: interface_name.clone(),
+                app_data: app_data.clone(),
+            };
+            if !self.admit_driver_announce(deferred, now) {
+                return;
+            }
+        }
         let name_hash = self.discovery.name_hash;
         let random_hash = crate::common::management::announce_random_blob(&mut self.rng, now);
+        self.event_tx
+            .announce_timebases()
+            .record(disc_dest, crate::announce_timebase::emission_secs(now));
 
         let (announce_data, _) = match rns_core::announce::AnnounceData::pack(
             identity,
@@ -118,7 +144,7 @@ impl Driver {
         );
         log::debug!(
             "Discovery announce sent for interface '{}' ({} actions, dest={:02x?})",
-            stamp_result.interface_name,
+            interface_name,
             outbound_actions.len(),
             &disc_dest[..4],
         );
@@ -154,10 +180,90 @@ impl Driver {
         self.management.last_announce = now;
         for destination in crate::management::BuiltinDestination::ALL {
             if self.builtin_destination_enabled(destination) {
+                // `destination.announce()`, through the timebase gate.
+                let Some(dest_hash) = self.builtin_dest_hash(destination) else {
+                    continue;
+                };
+                let deferred = crate::common::event::DeferredAnnounceKind::Builtin { dest_hash };
+                if !self.admit_driver_announce(deferred, now) {
+                    continue;
+                }
                 let raw = self.build_builtin_announce(destination, now, false);
                 self.emit_local_management_announce(raw, now, destination.label());
             }
         }
+    }
+
+    /// The timebase gate of `Destination.announce` (bd1024ff) for an
+    /// announce of the driver's own destinations that is not a path
+    /// response: true to emit it now. A timebase-equivalent one is retried
+    /// on `Event::RetryDeferredAnnounce` after the deferral, or dropped
+    /// with a warning while one deferral already waits.
+    pub(super) fn admit_driver_announce(
+        &self,
+        deferred: crate::common::event::DeferredAnnounceKind,
+        now: f64,
+    ) -> bool {
+        use crate::announce_timebase::{self as timebase, Admission};
+        let dest_hash = deferred.dest_hash();
+        let timebases = self.event_tx.announce_timebases();
+        match timebases.admit(&dest_hash, timebase::emission_secs(now)) {
+            Admission::Emit => true,
+            Admission::Drop => {
+                timebase::log_dropped(&dest_hash);
+                false
+            }
+            Admission::Defer => {
+                timebase::log_deferred(&dest_hash);
+                let tx = self.event_tx.clone();
+                let released = timebases.clone();
+                let release = timebases.clone();
+                timebase::spawn_deferral(
+                    move || {
+                        let event = Event::RetryDeferredAnnounce(Box::new(
+                            crate::common::event::DeferredAnnounce(deferred),
+                        ));
+                        if tx.send(event).is_err() {
+                            released.finish_deferral(&dest_hash);
+                        }
+                    },
+                    move || release.finish_deferral(&dest_hash),
+                );
+                false
+            }
+        }
+    }
+
+    /// Upstream's deferral job for a driver announce: `announce()` again,
+    /// which emits in a newer second and drops otherwise, then the
+    /// `finally` that releases the deferral.
+    pub(super) fn retry_deferred_announce(
+        &mut self,
+        deferred: crate::common::event::DeferredAnnounceKind,
+        now: f64,
+    ) {
+        use crate::announce_timebase::{self as timebase, Admission};
+        use crate::common::event::DeferredAnnounceKind;
+        let dest_hash = deferred.dest_hash();
+        let timebases = self.event_tx.announce_timebases().clone();
+        if self.is_draining() {
+            timebases.finish_deferral(&dest_hash);
+            return;
+        }
+        match timebases.admit(&dest_hash, timebase::emission_secs(now)) {
+            Admission::Emit => match deferred {
+                DeferredAnnounceKind::Builtin { dest_hash } => {
+                    self.emit_builtin_announce_for(dest_hash, now)
+                }
+                DeferredAnnounceKind::Discovery {
+                    interface_name,
+                    app_data,
+                    ..
+                } => self.send_discovery_announce(interface_name, app_data, now, false),
+            },
+            Admission::Defer | Admission::Drop => timebase::log_dropped(&dest_hash),
+        }
+        timebases.finish_deferral(&dest_hash);
     }
 
     /// Whether this node announces and answers `destination`.
@@ -328,6 +434,11 @@ impl Driver {
                 }
             }
         }
+        // `self.announce_timebase = announce_timebase` (bd1024ff), set by
+        // `_announce` for path responses as well.
+        self.event_tx
+            .announce_timebases()
+            .record(dest_hash, crate::announce_timebase::emission_secs(now));
         // Field by field, so the rng can be borrowed alongside.
         let identity = if destination.uses_network_identity() {
             self.network_identity.as_ref()

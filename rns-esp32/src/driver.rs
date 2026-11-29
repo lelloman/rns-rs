@@ -12,6 +12,7 @@ use std::time::Duration;
 use esp_idf_hal::uart::UartDriver;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 
+use rns_core::announce::timebase::{Admission, AnnounceTimebases, TIMEBASE_DEFERRAL_SECS};
 use rns_core::constants;
 use rns_core::packet::{PacketFlags, RawPacket};
 use rns_core::transport::types::{InterfaceId, InterfaceInfo, TransportAction, TransportConfig};
@@ -103,6 +104,12 @@ pub(crate) struct Driver {
     settings_partition: Option<EspDefaultNvsPartition>,
     /// When the node last announced on its own (`ANNOUNCE_INTERVAL_SECS`).
     last_auto_announce: Option<f64>,
+    /// The timebase of the latest announce of each of this node's
+    /// destinations (`Destination.announce_timebase`, bd1024ff).
+    announce_timebases: AnnounceTimebases,
+    /// Timebase-deferred announces: when, on the boot clock, each is
+    /// retried, and the aspects of the destination it announces.
+    deferred_announces: Vec<(f64, &'static [&'static str])>,
 }
 
 impl Driver {
@@ -137,6 +144,8 @@ impl Driver {
             device_settings: DeviceSettings::compile_default(),
             settings_partition: None,
             last_auto_announce: None,
+            announce_timebases: AnnounceTimebases::default(),
+            deferred_announces: Vec::new(),
         }
     }
 
@@ -249,6 +258,7 @@ impl Driver {
         let mut detect_state = crate::rnode::BridgeDetectState::new();
 
         let exit = loop {
+            self.retry_deferred_announces();
             self.service_tx();
             let event = match self.rx.recv_timeout(self.event_wait()) {
                 Ok(e) => e,
@@ -670,9 +680,9 @@ impl Driver {
     /// Build and broadcast a Reticulum announce for this node's identity.
     fn handle_send_announce(&mut self) {
         log::info!("Sending announce");
-        self.send_announce_for_aspects(&["transport"], None);
+        self.announce_aspects(&["transport"]);
         if self.control_dest_hash.is_some() {
-            self.send_announce_for_aspects(&["control"], None);
+            self.announce_aspects(&["control"]);
         }
         if let Some(ref stats) = self.stats {
             stats.locked().set_status("Announce sent!");
@@ -698,6 +708,58 @@ impl Driver {
         }
     }
 
+    /// `Destination.announce()` for this node's `rns_esp32.<aspects>`
+    /// destination, through its timebase gate (bd1024ff): an announce in
+    /// the second the destination last announced in is retried after
+    /// `TIMEBASE_DEFERRAL_SECS`, and dropped while one retry already waits.
+    fn announce_aspects(&mut self, aspects: &'static [&'static str]) {
+        let Some(identity_hash) = self.identity.as_ref().map(|id| *id.hash()) else {
+            log::warn!("No identity set, cannot announce");
+            return;
+        };
+        let dest_hash =
+            rns_core::destination::destination_hash("rns_esp32", aspects, Some(&identity_hash));
+        match self.announce_timebases.admit(&dest_hash, wall_secs()) {
+            Admission::Emit => self.send_announce_for_aspects(aspects, None),
+            Admission::Defer => {
+                log::debug!(
+                    "Timebase-equivalent announce emission attempted on {}, deferring",
+                    hex(&dest_hash)
+                );
+                self.deferred_announces
+                    .push((now() + TIMEBASE_DEFERRAL_SECS, aspects));
+            }
+            Admission::Drop => log_timebase_drop(&dest_hash),
+        }
+    }
+
+    /// Upstream's deferral job for each deferred announce now due:
+    /// `announce()` again, which emits in a newer second and drops
+    /// otherwise, then the `finally` that releases the deferral.
+    fn retry_deferred_announces(&mut self) {
+        if self.deferred_announces.is_empty() {
+            return;
+        }
+        let now = now();
+        let (due, waiting): (Vec<_>, Vec<_>) = self
+            .deferred_announces
+            .drain(..)
+            .partition(|(at, _)| *at <= now);
+        self.deferred_announces = waiting;
+        for (_, aspects) in due {
+            let Some(identity_hash) = self.identity.as_ref().map(|id| *id.hash()) else {
+                continue;
+            };
+            let dest_hash =
+                rns_core::destination::destination_hash("rns_esp32", aspects, Some(&identity_hash));
+            match self.announce_timebases.admit(&dest_hash, wall_secs()) {
+                Admission::Emit => self.send_announce_for_aspects(aspects, None),
+                Admission::Defer | Admission::Drop => log_timebase_drop(&dest_hash),
+            }
+            self.announce_timebases.finish_deferral(&dest_hash);
+        }
+    }
+
     /// Announce this node's `rns_esp32.<aspects>` destination: a broadcast
     /// on every interface, or, with `path_response`, a `PATH_RESPONSE`
     /// announce on that interface only.
@@ -716,11 +778,11 @@ impl Driver {
 
         let mut random_hash = [0u8; 10];
         self.rng.fill_bytes(&mut random_hash[..5]);
-        let now_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let now_secs = wall_secs();
         random_hash[5..10].copy_from_slice(&now_secs.to_be_bytes()[3..8]);
+        // `self.announce_timebase = announce_timebase`, path responses
+        // included.
+        self.announce_timebases.record(dest_hash, now_secs);
 
         match rns_core::announce::AnnounceData::pack(
             identity,
@@ -877,6 +939,24 @@ fn now_ms() -> u64 {
     // SAFETY: esp_timer_get_time only reads the system timer.
     let ticks = unsafe { esp_idf_sys::esp_timer_get_time() };
     (ticks / 1_000) as u64
+}
+
+/// `int(time.time())`: the wall-clock second an announce's random blob
+/// carries.
+fn wall_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// Log the drop of a timebase-equivalent announce emission, as upstream
+/// does.
+fn log_timebase_drop(dest_hash: &[u8; 16]) {
+    log::warn!(
+        "Timebase-equivalent announce emission with already deferred announce attempted on {}, dropping",
+        hex(dest_hash)
+    );
 }
 
 /// Get current time as seconds since boot (monotonic).
