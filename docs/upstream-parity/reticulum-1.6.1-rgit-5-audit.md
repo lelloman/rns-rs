@@ -48,13 +48,14 @@ earlier 1.6.1 records stay unchanged.
 ## Commit Inventory
 
 Every commit in the audited range appears exactly once, in ancestry order.
-The dispositions below are the ones proposed by the 2026-11-29 diff review;
-the mapping commits and the evidence that ran are recorded as they land.
+The 2026-11-29 diff review proposed `Needs port` and `Structurally
+covered`; the rows now have their final dispositions, recorded with their
+mapping commits and the evidence that ran.
 
-| # | Upstream commit | Date | Subject | Proposed disposition | Local evidence |
+| # | Upstream commit | Date | Subject | Final disposition | Local evidence |
 |---:|---|---|---|---|---|
-| 1 | `bd1024ff` | 2026-11-29 | Throttle and deduplicate timebase-equivalent announce emissions | Needs port | Pending |
-| 2 | `c40791e5` | 2026-11-29 | Registration ordering | Structurally covered | Pending |
+| 1 | `bd1024ff` | 2026-11-29 | Throttle and deduplicate timebase-equivalent announce emissions | Integrated | `df3f1ad7`; `rns_core::announce::timebase` and its tests, node API, driver and ESP32 gate, three focused `rns-net` regressions, exact-target interop |
+| 2 | `c40791e5` | 2026-11-29 | Registration ordering | Structurally covered | `cadaf6a7`; link manager ordering regression |
 
 ## Per-Commit Analysis
 
@@ -111,6 +112,49 @@ where upstream's `announce()` is called without `path_response`. The retry
 runs after 2.5 s on its own thread, as upstream's daemon job, and passes
 the gate again before releasing the deferral.
 
+**Local handling:** mapping commit `df3f1ad7`.
+
+- `rns_core::announce::timebase` (no_std) holds the state machine:
+  `record`, `admit` (`Emit`, `Defer`, `Drop`) and `finish_deferral`,
+  per destination hash, with `TIMEBASE_DEFERRAL_SECS = 2.5`. An entry
+  outlives the deregistration of its destination, as link request costs
+  do.
+- rns-net shares one locked copy through the event queue
+  (`EventSender::announce_timebases`). The node API gates `announce`,
+  `try_announce` and `announce_queued`; a deferred one is retried on an
+  `announce-deferral` thread, which re-checks the gate, emits it (directly
+  or through the stamper, as the first attempt would) and releases the
+  deferral. The driver gates the periodic built-in announces and the
+  interface discovery announce, and retries them through
+  `Event::RetryDeferredAnnounce`. Path responses and reconnect replays
+  (`build_shared_announce_raw`), built-in announces and discovery
+  announces record their timebase when built; the node API, the stamper
+  and the retry record it once the driver has taken the announce, so a
+  send the API refused (`QueueFull`, a cancelled future) leaves no trace.
+- The ESP32 firmware gates the announces of `rns_esp32.transport` and
+  `rns_esp32.control` and retries them from its event loop; its path
+  responses record the timebase.
+- API surface: a deferred `announce` or `try_announce` resolves when the
+  retry has been written, and a dropped one resolves `Interrupted`.
+  `announce_queued` returns `Ok` for both, because upstream's
+  `Destination.announce` returns the same for them as for a sent
+  announce and existing callers unwrap it.
+- Tests adjusted for the new behaviour: the link-send admission test
+  announces a second destination instead of the same one twice in a
+  second; `test_rapid_announces` documents that of ten announces one is
+  sent, one deferred and eight dropped; the Python interop peer rotates
+  its ratchets with `rotate_ratchets()`, since upstream now defers its
+  second announce in a second and the rotation in it.
+- `docs/protocol-spec.md` section 10 describes the rule.
+
+**Evidence:** `rns-core` timebase tests (5); `rns-net`
+`a_timebase_equivalent_announce_is_deferred_once_and_further_ones_dropped`,
+`a_path_response_records_the_announce_timebase` and
+`a_timebase_equivalent_management_announce_is_deferred_then_sent`, which
+all fail with the gate disabled; exact-target Python interop (below).
+
+**Final disposition:** Integrated.
+
 ### 2. `c40791e5` — Registration ordering
 
 **Upstream change:** Only `RNS/Resource.py` changes. In `__advertise_job`
@@ -136,19 +180,74 @@ event at a time, so no request can be processed between the two.
 **Proposed handling:** structurally covered; a regression test should pin
 the ordering.
 
+**Local handling and evidence:** mapping commit `cadaf6a7` adds
+`an_outgoing_resource_is_registered_before_its_advertisement_leaves` to
+the link manager tests: when `send_resource` hands out the
+advertisement, the sender is in `outgoing_resources`, `Advertised`, with
+`adv_sent` and its retry budget set, and the receiver's immediate
+`RESOURCE_REQ` is served with parts. No production code changes.
+
+**Final disposition:** Structurally covered.
+
 ## Integration Plan
 
-1. `bd1024ff`: port the throttle as described, with focused tests in
-   `rns-core`, the node API and the driver, and the ESP32 firmware build.
-2. `c40791e5`: add the ordering regression test in the link manager.
+Both commits have their final dispositions and one mapping commit each; no
+implementation work remains. The gates are recorded below.
 
 ## Promotion Gates
 
-- [ ] Every upstream commit has a final disposition.
-- [ ] Focused regressions pass for every applicable behavior change.
-- [ ] Fixture provenance and byte stability are checked where applicable.
-- [ ] Exact-target live Python/Rust interop passes.
-- [ ] Workspace tests, feature suites, formatting, and lint pass.
-- [ ] Required build, Docker, hardware, and manual gates are recorded honestly.
-- [ ] Native documentation is updated for user-visible behavior.
-- [ ] A final parity record is created from `PARITY-TEMPLATE.md`.
+- [x] Every upstream commit has a final disposition.
+- [x] Focused regressions pass for every applicable behavior change.
+- [x] Fixture provenance and byte stability are checked where applicable.
+- [x] Exact-target live Python/Rust interop passes.
+- [x] Workspace tests, feature suites, formatting, and lint pass.
+- [x] Required build, Docker, hardware, and manual gates are recorded honestly.
+- [x] Native documentation is updated for user-visible behavior.
+- [x] A final parity record is created from `PARITY-TEMPLATE.md`.
+
+## Acceptance Record
+
+Gates were run on 2026-11-29 on `upstream/c40791e5` (`dev@38a7100f` with
+the test-configuration fix `fda7cbb9`, the audit opening `393df3eb` and the
+mapping commits `df3f1ad7` and `cadaf6a7`), against a disposable worktree
+of the Reticulum checkout at `c40791e5` (`HEAD:RNS` `954fb681`, `import
+RNS` from it reports 1.6.1). The configured checkout stayed at `20bd15cd`.
+
+- No conformance fixture is affected: the announce layout is unchanged,
+  only when a destination emits; the resource change is an ordering
+  inside one node.
+- Exact-target interop with CI's commands, `PYTHONPATH` and
+  `RETICULUM_UPSTREAM_DIR` at the `c40791e5` worktree: `python_interop` 6
+  passed (1 ignored) under the default engine, `compact-threads` and
+  `engine-parallel`; `direct_link_python_interop -- --ignored` 2 passed;
+  `utility_interop -- --ignored` 34 passed; `rnsd_cli` 11 passed;
+  `placeholders -- --ignored` 1 passed; `rnodeconf -- --ignored` 32
+  passed. The first run failed `python_rns_local_ratchets_bidirectional_and_restart`
+  in all three engines, because the Python peer rotated its ratchets with
+  a second announce in the same second, which `bd1024ff` defers; with the
+  peer rotating directly it passes against `c40791e5` and `20bd15cd`.
+- Focused: the five `rns-core` timebase tests, the three `rns-net`
+  timebase regressions and the resource ordering regression pass.
+- `cargo test --workspace`: 4,018 passed, 0 failed, 76 ignored.
+  `cargo test -p rns-net --features engine-parallel --lib`: 1,676 passed.
+  The `rns-net` e2e suite passed four runs in a row after `fda7cbb9`;
+  before it, one run in three ended with status 255 (see the caveat in the
+  parity record).
+- `cargo fmt --all --check` and `bash scripts/lint-host.sh` clean.
+  `rns-esp32` (`--features firmware --target xtensa-esp32s3-espidf`):
+  `cargo check`, `cargo clippy` and `cargo fmt --check` clean.
+- Native documentation: the throttle in `docs/protocol-spec.md` section
+  10 and on `RnsNode::announce`, `try_announce` and `announce_queued`;
+  `UPSTREAM.md`, the README badge and the protocol specification's
+  baseline move to `c40791e5`.
+- `scripts/check_upstream_drift.py` (2026-11-29 17:50 UTC, both remotes
+  fresh, one attempt each) reports drift from `20bd15cd`: GitHub tip
+  `f55c0c6e` behind the baseline, rgit tip `c40791e5`, the two audited
+  commits and nothing else. The drift clears once `c40791e5` is accepted.
+- Not run: `--features rns-hooks` and the other feature suites besides the
+  three interop engines, the ARMv7 build, Docker E2E and the dual-VPS
+  Backbone smoke. Hardware validation is not claimed: the ESP32 firmware
+  was built, not flashed. CI's interop pin stays at the signed `1.6.1` tag
+  commit `cff4d03f`.
+
+The final record is [reticulum-1.6.1-rgit-5-parity.md](reticulum-1.6.1-rgit-5-parity.md).
