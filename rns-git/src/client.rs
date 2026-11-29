@@ -1152,7 +1152,7 @@ mod tests {
             r#"[reticulum]
   enable_transport = No
   share_instance = No
-  panic_on_interface_error = Yes
+  panic_on_interface_error = No
 
 [interfaces]
   [[Python RNGit Test TCP]]

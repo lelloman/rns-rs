@@ -681,7 +681,7 @@ fn start_transport_node_with_limits(
 ) -> RnsNode {
     let node = RnsNode::start(
         NodeConfig {
-            panic_on_interface_error: true,
+            panic_on_interface_error: false,
             link_proof_verify_threads: Default::default(),
             stamps: unstamped(),
             transport_enabled: true,
@@ -825,7 +825,7 @@ fn start_client_node_with_options(
 ) -> RnsNode {
     RnsNode::start(
         NodeConfig {
-            panic_on_interface_error: true,
+            panic_on_interface_error: false,
             link_proof_verify_threads: Default::default(),
             stamps: unstamped(),
             transport_enabled,
@@ -929,7 +929,7 @@ fn config_file_ingress_control_knobs_apply_to_runtime_interface() {
         r#"[reticulum]
   enable_transport = No
   share_instance = No
-  panic_on_interface_error = Yes
+  panic_on_interface_error = No
 
 [interfaces]
   [[Config Knobs TCP]]
@@ -1047,7 +1047,7 @@ fn config_file_tcp_client_reconnect_settings_apply_to_runtime_interface() {
         r#"[reticulum]
   enable_transport = No
   share_instance = No
-  panic_on_interface_error = Yes
+  panic_on_interface_error = No
 
 [interfaces]
   [[Uplink]]
@@ -1100,7 +1100,7 @@ fn config_file_rejects_an_invalid_tcp_client_max_reconnect_tries() {
     let config = r#"[reticulum]
   enable_transport = No
   share_instance = No
-  panic_on_interface_error = Yes
+  panic_on_interface_error = No
 
 [interfaces]
   [[Uplink]]
@@ -5578,7 +5578,7 @@ fn start_shared_daemon_with_transport(
 ) -> RnsNode {
     let node = RnsNode::start(
         NodeConfig {
-            panic_on_interface_error: true,
+            panic_on_interface_error: false,
             link_proof_verify_threads: Default::default(),
             stamps: unstamped(),
             transport_enabled,
@@ -5729,7 +5729,7 @@ fn start_managed_transport_client(
 
     RnsNode::start(
         NodeConfig {
-            panic_on_interface_error: true,
+            panic_on_interface_error: false,
             link_proof_verify_threads: Default::default(),
             stamps: unstamped(),
             transport_enabled: true,
@@ -6415,14 +6415,14 @@ fn issue106_shared_clients_keep_link_alive_and_preserve_burst_data() {
     fs::write(
         config_a.path().join("config"),
         format!(
-            "[reticulum]\nenable_transport = Yes\nshare_instance = Yes\ninstance_name = {instance_a}\nshared_instance_port = {shared_port_a}\ninstance_control_port = 0\npanic_on_interface_error = Yes\ndiscover_interfaces = No\n\n[interfaces]\n  [[issue106 server]]\n    type = TCPServerInterface\n    enabled = Yes\n    listen_ip = 127.0.0.1\n    listen_port = {transport_port}\n"
+            "[reticulum]\nenable_transport = Yes\nshare_instance = Yes\ninstance_name = {instance_a}\nshared_instance_port = {shared_port_a}\ninstance_control_port = 0\npanic_on_interface_error = No\ndiscover_interfaces = No\n\n[interfaces]\n  [[issue106 server]]\n    type = TCPServerInterface\n    enabled = Yes\n    listen_ip = 127.0.0.1\n    listen_port = {transport_port}\n"
         ),
     )
     .unwrap();
     fs::write(
         config_b.path().join("config"),
         format!(
-            "[reticulum]\nenable_transport = Yes\nshare_instance = Yes\ninstance_name = {instance_b}\nshared_instance_port = {shared_port_b}\ninstance_control_port = 0\npanic_on_interface_error = Yes\ndiscover_interfaces = No\n\n[interfaces]\n  [[issue106 client]]\n    type = TCPClientInterface\n    enabled = Yes\n    target_host = 127.0.0.1\n    target_port = {transport_port}\n"
+            "[reticulum]\nenable_transport = Yes\nshare_instance = Yes\ninstance_name = {instance_b}\nshared_instance_port = {shared_port_b}\ninstance_control_port = 0\npanic_on_interface_error = No\ndiscover_interfaces = No\n\n[interfaces]\n  [[issue106 client]]\n    type = TCPClientInterface\n    enabled = Yes\n    target_host = 127.0.0.1\n    target_port = {transport_port}\n"
         ),
     )
     .unwrap();

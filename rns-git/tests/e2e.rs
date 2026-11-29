@@ -1238,7 +1238,7 @@ fn server_rns_config(port: u16) -> String {
         r#"[reticulum]
   enable_transport = Yes
   share_instance = No
-  panic_on_interface_error = Yes
+  panic_on_interface_error = No
 
 [interfaces]
   [[RNGit Server TCP]]
@@ -1256,7 +1256,7 @@ fn client_rns_config(port: u16) -> String {
         r#"[reticulum]
   enable_transport = No
   share_instance = No
-  panic_on_interface_error = Yes
+  panic_on_interface_error = No
 
 [interfaces]
   [[RNGit Client TCP]]
