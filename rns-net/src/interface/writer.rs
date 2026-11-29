@@ -113,6 +113,13 @@ pub trait Writer: Send {
 
     /// Release the interface as it is torn down.
     fn shutdown(&mut self) {}
+
+    /// The interface's name when upstream counts a failed send on it as an
+    /// unrecoverable error (see `unrecoverable`): a TCP or Backbone client,
+    /// an outbound I2P peer, a Local interface. `None` for the rest.
+    fn unrecoverable_send_failure(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// Frame bytes queued for a writer: owned, or shared with the driver's

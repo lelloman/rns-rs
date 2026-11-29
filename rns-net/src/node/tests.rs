@@ -4057,3 +4057,33 @@ fn start_refuses_an_identity_without_private_key() {
         .expect("a node needs a private key");
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
 }
+
+#[test]
+fn an_interface_that_cannot_be_created_stops_the_node_without_panic_on_interface_error() {
+    // Upstream panics whenever an interface cannot be created, whatever
+    // panic_on_interface_error says.
+    let dir = tempdir().unwrap();
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    std::fs::write(
+        dir.path().join("config"),
+        format!(
+            "[reticulum]\nshare_instance = No\npanic_on_interface_error = No\n\
+             [interfaces]\n  [[Taken port]]\n    type = TCPServerInterface\n    \
+             enabled = yes\n    listen_ip = 127.0.0.1\n    listen_port = {port}\n"
+        ),
+    )
+    .unwrap();
+    let error = match RnsNode::from_config(Some(dir.path()), Box::new(NoopCallbacks)) {
+        Ok(node) => {
+            node.shutdown();
+            panic!("the node started without the interface");
+        }
+        Err(error) => error,
+    };
+    assert!(
+        crate::interface::InterfaceStartFailed::is(&error),
+        "{error}"
+    );
+    assert!(error.to_string().contains("Taken port"), "{error}");
+}

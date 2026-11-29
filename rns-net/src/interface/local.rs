@@ -109,6 +109,8 @@ impl Default for LocalClientConfig {
 
 /// HDLC writer over a TCP or Unix stream.
 struct LocalWriter<S = TcpStream> {
+    /// The interface's name, for `panic_on_interface_error`.
+    name: String,
     stream: S,
     sleep_hold: Option<ClientSleepHold>,
     transmit_buffer: TransmitBuffer,
@@ -146,6 +148,12 @@ impl<S: Write + Send> Writer for LocalWriter<S> {
             return Ok(());
         }
         append_and_drain(&mut self.transmit_buffer, &mut self.stream, frames)
+    }
+
+    /// Upstream tears a Local interface down on a failed send, on either
+    /// side of the shared instance.
+    fn unrecoverable_send_failure(&self) -> Option<&str> {
+        Some(&self.name)
     }
 }
 
@@ -238,7 +246,7 @@ fn maybe_spawn_local_client_phy_keepalive(
 ) -> io::Result<()> {
     #[cfg(target_os = "android")]
     {
-        let writer = local_client_stream_writer(stream)?;
+        let writer = local_client_stream_writer(stream, interface_name)?;
         spawn_physical_keepalive_loop(
             writer,
             interface_id,
@@ -528,6 +536,7 @@ fn unix_server_loop(
 
         let sleep_hold = android_client_sleep_hold();
         let writer: Box<dyn Writer> = Box::new(LocalWriter {
+            name: local_client_name(client_id),
             stream: writer_stream,
             sleep_hold: sleep_hold.clone(),
             transmit_buffer: TransmitBuffer::new(),
@@ -591,6 +600,8 @@ fn unix_reader_loop(
                 }
             }
             Err(_) => {
+                // Upstream tears a client down on a read error.
+                crate::interface::unrecoverable(&local_client_name(id));
                 let _ = tx.send(Event::InterfaceDown(id));
                 return;
             }
@@ -695,6 +706,7 @@ fn spawn_local_client_handler(
 
     let sleep_hold = android_client_sleep_hold();
     let writer: Box<dyn Writer> = Box::new(LocalWriter {
+        name: local_client_name(client_id),
         stream: writer_stream,
         sleep_hold: sleep_hold.clone(),
         transmit_buffer: TransmitBuffer::new(),
@@ -756,6 +768,8 @@ fn tcp_reader_loop(
             }
             Err(e) => {
                 log::warn!("Local client {} read error: {}", id.0, e);
+                // Upstream tears a client down on a read error.
+                crate::interface::unrecoverable(&local_client_name(id));
                 let _ = tx.send(Event::InterfaceDown(id));
                 return;
             }
@@ -815,14 +829,16 @@ impl LocalClientStream {
         }
     }
 
-    fn writer(&self) -> io::Result<Box<dyn Writer>> {
+    fn writer(&self, name: &str) -> io::Result<Box<dyn Writer>> {
         match self {
             LocalClientStream::Unix(stream) => Ok(Box::new(LocalWriter {
+                name: name.to_owned(),
                 stream: stream.try_clone()?,
                 sleep_hold: None,
                 transmit_buffer: TransmitBuffer::new(),
             })),
             LocalClientStream::Tcp(stream) => Ok(Box::new(LocalWriter {
+                name: name.to_owned(),
                 stream: stream.try_clone()?,
                 sleep_hold: None,
                 transmit_buffer: TransmitBuffer::new(),
@@ -835,11 +851,15 @@ impl LocalClientStream {
 type LocalClientStream = TcpStream;
 
 #[cfg(not(target_os = "linux"))]
-fn local_client_stream_writer(stream: &LocalClientStream) -> io::Result<Box<dyn Writer>> {
+fn local_client_stream_writer(
+    stream: &LocalClientStream,
+    name: &str,
+) -> io::Result<Box<dyn Writer>> {
     if crate::engine::FOLD_IO {
-        return folded::client_writer(stream);
+        return folded::client_writer(stream, name);
     }
     Ok(Box::new(LocalWriter {
+        name: name.to_owned(),
         stream: stream.try_clone()?,
         sleep_hold: None,
         transmit_buffer: TransmitBuffer::new(),
@@ -847,11 +867,20 @@ fn local_client_stream_writer(stream: &LocalClientStream) -> io::Result<Box<dyn 
 }
 
 #[cfg(target_os = "linux")]
-fn local_client_stream_writer(stream: &LocalClientStream) -> io::Result<Box<dyn Writer>> {
+fn local_client_stream_writer(
+    stream: &LocalClientStream,
+    name: &str,
+) -> io::Result<Box<dyn Writer>> {
     if crate::engine::FOLD_IO {
-        return folded::client_writer(stream);
+        return folded::client_writer(stream, name);
     }
-    stream.writer()
+    stream.writer(name)
+}
+
+/// The name a client the local server accepted goes by for
+/// `panic_on_interface_error`.
+pub(super) fn local_client_name(id: InterfaceId) -> String {
+    format!("LocalInterface[{}]", id.0)
 }
 
 /// `str()` of upstream's `LocalClientInterface` on `stream`:
@@ -899,7 +928,7 @@ fn reconnect_local_client(config: &LocalClientConfig, tx: &EventSender) -> Local
     loop {
         thread::sleep(config.reconnect_wait);
         match try_connect_local_client(config) {
-            Ok(stream) => match local_client_stream_writer(&stream) {
+            Ok(stream) => match local_client_stream_writer(&stream, &config.name) {
                 Ok(writer) => {
                     let _ = maybe_spawn_local_client_phy_keepalive(
                         &stream,
@@ -927,9 +956,14 @@ fn reconnect_local_client(config: &LocalClientConfig, tx: &EventSender) -> Local
 
 /// Say a shared-instance client lost its connection: `error` is the read
 /// error, `None` when the instance closed it.
+/// A read error is an unrecoverable error for `panic_on_interface_error`,
+/// as upstream tears the connection down on one.
 fn log_shared_connection_lost(config: &LocalClientConfig, error: Option<&io::Error>) {
     match error {
-        Some(e) => log::warn!("[{}] shared read error: {}", config.name, e),
+        Some(e) => {
+            log::warn!("[{}] shared read error: {}", config.name, e);
+            crate::interface::unrecoverable(&config.name);
+        }
         None => log::warn!("[{}] shared connection closed", config.name),
     }
 }
@@ -983,7 +1017,7 @@ fn local_client_reader_loop(
 pub fn start_client(config: LocalClientConfig, tx: EventSender) -> io::Result<Box<dyn Writer>> {
     let id = config.interface_id;
     let stream = try_connect_local_client(&config)?;
-    let writer = local_client_stream_writer(&stream)?;
+    let writer = local_client_stream_writer(&stream, &config.name)?;
     maybe_spawn_local_client_phy_keepalive(&stream, id, &config.name)?;
     log::debug!(
         "Connected to locally available Reticulum instance via: {}",
@@ -1463,6 +1497,7 @@ mod tests {
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server_stream, _) = listener.accept().unwrap();
         let writer = LocalWriter {
+            name: "test".into(),
             stream: server_stream,
             sleep_hold: None,
             transmit_buffer: TransmitBuffer::new(),
@@ -1484,6 +1519,7 @@ mod tests {
 
         let sleep_hold = ClientSleepHold::new(Duration::from_millis(30));
         let mut writer = LocalWriter {
+            name: "test".into(),
             stream: server_stream,
             sleep_hold: Some(sleep_hold.clone()),
             transmit_buffer: TransmitBuffer::new(),
@@ -1543,6 +1579,7 @@ mod tests {
         });
 
         let mut writer = LocalWriter {
+            name: "test".into(),
             stream: writer_stream,
             sleep_hold: Some(sleep_hold),
             transmit_buffer: TransmitBuffer::new(),
@@ -1592,6 +1629,7 @@ mod tests {
             .unwrap();
 
         let writer: Box<dyn Writer> = Box::new(LocalWriter {
+            name: "test".into(),
             stream: server_stream,
             sleep_hold: None,
             transmit_buffer: TransmitBuffer::new(),
@@ -1676,6 +1714,53 @@ mod tests {
             "expected InterfaceDown, got {:?}",
             event
         );
+    }
+
+    /// Connect a shared-instance client named `name` over TCP, end the
+    /// instance's side (reset it with `reset`, else close it in order), and
+    /// wait until the client reports the connection down.
+    fn lose_shared_connection(name: &str, id: u64, reset: bool) {
+        let port = find_free_port();
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let (client_tx, client_rx) = crate::event::channel();
+        let client_config = LocalClientConfig {
+            name: name.into(),
+            instance_name: format!("{name}-{port}"),
+            port,
+            interface_id: InterfaceId(id),
+            reconnect_wait: Duration::from_secs(60),
+            use_af_unix: false,
+        };
+        let writer = start_client(client_config, client_tx).unwrap();
+        assert_eq!(writer.unrecoverable_send_failure(), Some(name));
+        let (stream, _) = listener.accept().unwrap();
+        let _ = client_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        if reset {
+            socket2::SockRef::from(&stream)
+                .set_linger(Some(Duration::ZERO))
+                .unwrap();
+        }
+        drop(stream);
+        loop {
+            if let Event::InterfaceDown(InterfaceId(down)) =
+                client_rx.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
+                if down == id {
+                    return;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_shared_connection_read_error_ends_the_process_with_the_switch_on() {
+        // Upstream tears a Local interface down on a read error, but
+        // reconnects when the instance closes the connection.
+        crate::interface::set_panic_on_interface_error(true);
+        lose_shared_connection("local-closed", 77, false);
+        assert_eq!(crate::interface::exits_for("local-closed"), 0);
+        lose_shared_connection("local-reset", 78, true);
+        assert_eq!(crate::interface::exits_for("local-reset"), 1);
     }
 
     #[test]

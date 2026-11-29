@@ -296,6 +296,7 @@ fn reader_loop(
                     return;
                 }
                 log::warn!("[{}] KISS poll error: {}", config.name, e);
+                crate::interface::unrecoverable(&config.name);
                 let _ = tx.send(Event::InterfaceDown(id));
                 match reconnect(&config, &tx, &flow_state, &control) {
                     Some((new_reader, new_flow_writer)) => {
@@ -314,6 +315,7 @@ fn reader_loop(
                     return;
                 }
                 log::warn!("[{}] KISS port closed", config.name);
+                crate::interface::unrecoverable(&config.name);
                 let _ = tx.send(Event::InterfaceDown(id));
                 match reconnect(&config, &tx, &flow_state, &control) {
                     Some((new_reader, new_flow_writer)) => {
@@ -360,6 +362,7 @@ fn reader_loop(
                     return;
                 }
                 log::warn!("[{}] KISS read error: {}", config.name, e);
+                crate::interface::unrecoverable(&config.name);
                 let _ = tx.send(Event::InterfaceDown(id));
                 match reconnect(&config, &tx, &flow_state, &control) {
                     Some((new_reader, new_flow_writer)) => {
@@ -386,6 +389,8 @@ fn reader_loop(
         if let Some(frame) = due {
             if let Err(e) = flow_writer.write_all(frame) {
                 log::debug!("[{}] beacon not written: {e}", config.name);
+                // Upstream sends the beacon from its read loop too.
+                crate::interface::unrecoverable(&config.name);
             }
             lock_or_recover(&flow_state, "kiss flow state").beacon_sent();
         }
@@ -405,10 +410,12 @@ fn process_queue(
 }
 
 /// Write a frame flow control held. A port that fails is noticed and
-/// reopened by the reader.
+/// reopened by the reader. Upstream writes it from its read loop, so a
+/// failed write is an unrecoverable error for `panic_on_interface_error`.
 fn write_queued(writer: &mut std::fs::File, frame: &[u8], config: &KissIfaceConfig) {
     if let Err(e) = writer.write_all(frame) {
         log::debug!("[{}] queued frame not written: {e}", config.name);
+        crate::interface::unrecoverable(&config.name);
     }
 }
 
@@ -787,6 +794,62 @@ mod tests {
         let events = decoder.feed(&buf[..n]);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0], kiss::KissEvent::DataFrame(payload));
+    }
+
+    #[test]
+    fn a_lost_port_ends_the_process_with_panic_on_interface_error() {
+        // Upstream's read loop raises when the port goes away.
+        crate::interface::set_panic_on_interface_error(true);
+        let (master_fd, slave_fd) = open_pty_pair().unwrap();
+        let flow_writer = unsafe { std::fs::File::from_raw_fd(libc::dup(slave_fd)) };
+        let slave = unsafe { std::fs::File::from_raw_fd(slave_fd) };
+        let (tx, _rx) = crate::event::channel();
+        let control = ListenerControl::new();
+        let reader_control = control.clone();
+        let flow_state = Arc::new(Mutex::new(FlowState::new(false)));
+        let name = "kiss-lost-port";
+        let config = KissIfaceConfig {
+            name: name.into(),
+            interface_id: InterfaceId(75),
+            ..Default::default()
+        };
+        let reader = thread::spawn(move || {
+            reader_loop(
+                slave,
+                flow_writer,
+                InterfaceId(75),
+                config,
+                tx,
+                flow_state,
+                reader_control,
+            )
+        });
+        unsafe { libc::close(master_fd) };
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while crate::interface::exits_for(name) == 0 {
+            assert!(std::time::Instant::now() < deadline, "port loss not seen");
+            thread::sleep(Duration::from_millis(10));
+        }
+        control.request_stop();
+        reader.join().unwrap();
+        assert_eq!(crate::interface::exits_for(name), 1);
+    }
+
+    #[test]
+    fn a_held_frame_the_reader_cannot_write_ends_the_process_with_the_switch_on() {
+        // Upstream writes held frames from its read loop, so a failed
+        // write there raises out of it.
+        crate::interface::set_panic_on_interface_error(true);
+        let name = "kiss-held-frame";
+        let config = KissIfaceConfig {
+            name: name.into(),
+            ..Default::default()
+        };
+        let (read_end, write_end) = std::io::pipe().unwrap();
+        drop(read_end);
+        let mut writer = std::fs::File::from(std::os::fd::OwnedFd::from(write_end));
+        write_queued(&mut writer, b"frame", &config);
+        assert_eq!(crate::interface::exits_for(name), 1);
     }
 
     #[test]

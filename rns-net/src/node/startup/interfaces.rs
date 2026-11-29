@@ -145,16 +145,17 @@ impl InterfaceStarter<'_> {
         let result = match factory.start(iface_config.config_data, ctx) {
             Ok(r) => r,
             Err(e) => {
-                if self.config.panic_on_interface_error {
-                    return Err(e);
-                }
+                // Upstream panics whenever an interface cannot be created,
+                // whatever panic_on_interface_error says.
                 log::error!(
-                    "Interface '{}' ({}) failed to start: {}",
-                    iface_config.name,
-                    iface_config.type_name,
-                    e
+                    "The interface \"{}\" could not be created. Check your configuration file for errors!",
+                    iface_config.name
                 );
-                return Ok(());
+                log::error!("The contained exception was: {}", e);
+                return Err(crate::interface::InterfaceStartFailed::error(
+                    &iface_config.name,
+                    e,
+                ));
             }
         };
 

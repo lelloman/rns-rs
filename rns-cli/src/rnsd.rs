@@ -228,6 +228,13 @@ fn main_entry_impl(
         Ok(n) => n,
         Err(e) => {
             log::error!("Failed to start: {}", e);
+            // Upstream panics (status 255) when an interface cannot be
+            // created.
+            if rns_net::interface::InterfaceStartFailed::is(&e) {
+                return Err(Exit(i32::from(
+                    rns_net::interface::InterfaceStartFailed::EXIT_STATUS,
+                )));
+            }
             return Err(Exit::FAILURE);
         }
     };

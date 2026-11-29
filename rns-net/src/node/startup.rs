@@ -69,9 +69,10 @@ impl RnsNode {
     /// state root.
     ///
     /// Private nodes never expose the shared-instance or management servers,
-    /// never load hooks, fail on unsupported/malformed enabled interfaces, and
-    /// force runtime interface failures to stop startup. `underlay_mark`
-    /// overrides the value in the Reticulum configuration.
+    /// never load hooks, and fail on unsupported/malformed enabled
+    /// interfaces. Like every node, one stops starting when an interface
+    /// fails to start. `underlay_mark` overrides the value in the Reticulum
+    /// configuration.
     pub fn from_private_config(
         config_dir: &Path,
         state_dir: &Path,
@@ -235,6 +236,11 @@ impl RnsNode {
         interface_management: Option<InterfaceManagementConfig>,
         identities: Option<NodeIdentities>,
     ) -> io::Result<Self> {
+        // Process-wide, as upstream's: any node configured with it turns it
+        // on, and starting another node does not turn it off.
+        if config.panic_on_interface_error {
+            crate::interface::set_panic_on_interface_error(true);
+        }
         let storage_dir = node_storage_dir(config.cache_dir.as_deref());
         create_state_dirs(config.cache_dir.as_deref(), storage_dir.as_deref())?;
         let transport_state_dir = if config.transport_enabled {

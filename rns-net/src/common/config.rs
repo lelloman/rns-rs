@@ -108,8 +108,8 @@ pub struct ReticulumSection {
     pub shared_instance_port: u16,
     /// `instance_control_port`: the TCP port of the shared instance RPC.
     pub instance_control_port: u16,
-    /// `panic_on_interface_error`: fail startup when an interface fails to
-    /// start, instead of logging it and going on.
+    /// `panic_on_interface_error`: end the process with status 255 when an
+    /// interface hits an error upstream calls unrecoverable.
     pub panic_on_interface_error: bool,
     /// `use_implicit_proof`: prove received single packets with the
     /// signature alone (64 bytes) instead of the packet hash and the

@@ -920,3 +920,51 @@ fn rnpath_table_mode_starts_a_client_as_upstream() {
         None => eprintln!("No Python Reticulum 1.6.1; not compared with upstream"),
     }
 }
+
+/// The status `rnsd` ends with for `config`, which it must not start with.
+fn failed_start_status(mut rnsd: Command, dir: &std::path::Path, config: &str) -> Option<i32> {
+    fs::write(dir.join("config"), config).unwrap();
+    let mut child = rnsd
+        .args(["--config", dir.to_str().unwrap()])
+        .env("HOME", dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start rnsd");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status.code();
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("rnsd kept running with an interface it could not create");
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// An interface that cannot be created ends rnsd with status 255, as
+/// upstream's `RNS.panic()` does, with `panic_on_interface_error` off.
+#[test]
+fn rnsd_ends_with_status_255_when_an_interface_cannot_be_created() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let config = format!(
+        "[reticulum]\nshare_instance = No\npanic_on_interface_error = No\n\
+         [logging]\nloglevel = 4\n\
+         [interfaces]\n  [[Taken port]]\n    type = TCPServerInterface\n    \
+         enabled = yes\n    listen_ip = 127.0.0.1\n    listen_port = {port}\n"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let rnsd = Command::new(env!("CARGO_BIN_EXE_rnsd"));
+    assert_eq!(failed_start_status(rnsd, dir.path(), &config), Some(255));
+    if python_reticulum_1_6_1() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut python = Command::new("python3");
+        python.args(["-m", "RNS.Utilities.rnsd"]);
+        assert_eq!(failed_start_status(python, dir.path(), &config), Some(255));
+    }
+}

@@ -104,7 +104,8 @@ impl Session {
         remote: &str,
         outbound: bool,
     ) -> std::io::Result<PeerUp> {
-        let (writer, detached) = I2pWriter::new(stream.try_clone()?);
+        let unrecoverable_name = outbound.then(|| format!("I2PInterface/{remote}"));
+        let (writer, detached) = I2pWriter::new(stream.try_clone()?, unrecoverable_name);
         let writer = Box::new(writer);
         let tunnel = I2pEndpoint::add_tunnel(&self.endpoint, id, Some(stream));
         let event = peer_up(

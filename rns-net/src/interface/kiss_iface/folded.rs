@@ -117,7 +117,18 @@ impl Port {
     /// The TNC is ready: send the next held frame, or note it is ready.
     fn tnc_ready(&mut self) {
         if let Some(frame) = self.flow.tnc_ready() {
-            self.append(&frame);
+            self.append_from_reader(&frame);
+        }
+    }
+
+    /// Append bytes the reader side sends itself (held frames, beacons).
+    /// Upstream writes them from its read loop, so a write that fails there
+    /// is an unrecoverable error for `panic_on_interface_error`.
+    fn append_from_reader(&mut self, bytes: &[u8]) {
+        let failed = self.failed;
+        self.append(bytes);
+        if !failed && self.failed {
+            crate::interface::unrecoverable(&self.name);
         }
     }
 
@@ -128,14 +139,14 @@ impl Port {
             return;
         }
         if let Some(frame) = self.flow.unlock_if_stuck(&self.name) {
-            self.append(&frame);
+            self.append_from_reader(&frame);
         }
         let Some(beacon) = self.flow.due_beacon(self.beacon.as_ref(), &self.name) else {
             return;
         };
         let beacon = beacon.to_vec();
         self.flow.beacon_sent();
-        self.append(&beacon);
+        self.append_from_reader(&beacon);
     }
 
     /// Write what the port takes without blocking, and watch for room
@@ -478,6 +489,7 @@ impl LoopSource for KissSource {
                     Some(e) => log::warn!("[{}] KISS read error: {}", name, e),
                     None => log::warn!("[{}] KISS port closed", name),
                 }
+                crate::interface::unrecoverable(name);
                 self.link.connection_lost();
                 SourceStatus::Remove
             }

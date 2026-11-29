@@ -44,6 +44,7 @@ mod listener_control;
 mod tcp_params;
 mod type_hints;
 mod underlay;
+mod unrecoverable;
 mod writer;
 
 pub use async_writer::{
@@ -89,6 +90,12 @@ pub(crate) use underlay::bind_to_device;
 pub(crate) use underlay::connect_tcp_with_options;
 pub(crate) use underlay::{apply_underlay_mark, validate_underlay_mark};
 pub use underlay::{install_socket_protector, SocketProtector, SocketProtectorGuard};
+#[cfg(test)]
+pub(crate) use unrecoverable::exits_for;
+pub(crate) use unrecoverable::unrecoverable;
+pub use unrecoverable::{
+    panic_on_interface_error, set_panic_on_interface_error, InterfaceStartFailed,
+};
 #[cfg(any(
     feature = "iface-tcp",
     feature = "iface-serial",

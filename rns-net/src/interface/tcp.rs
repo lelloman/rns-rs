@@ -139,6 +139,8 @@ impl TcpClientConfig {
 
 /// Writer that sends HDLC-framed data over a TCP stream.
 struct TcpWriter {
+    /// The interface's name, for `panic_on_interface_error`.
+    name: String,
     stream: TcpStream,
     /// Reused encoding buffer for coalesced writes.
     scratch: Vec<u8>,
@@ -164,6 +166,11 @@ impl Writer for TcpWriter {
 
     fn shutdown(&mut self) {
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+
+    /// Upstream tears a TCP client down on a failed send.
+    fn unrecoverable_send_failure(&self) -> Option<&str> {
+        Some(&self.name)
     }
 }
 
@@ -288,6 +295,7 @@ fn start_with_ifac_control(
 
     Ok((
         Box::new(TcpWriter {
+            name: link.config.name.clone(),
             stream: writer_stream,
             scratch: Vec::new(),
             flush_after,
@@ -350,6 +358,8 @@ impl ClientLink {
             else {
                 if !self.control.should_stop() {
                     log::error!("[{}] reconnection failed, giving up", self.config.name);
+                    // Upstream: max_reconnect_tries reached tears it down.
+                    crate::interface::unrecoverable(&self.config.name);
                 }
                 return;
             };
@@ -457,6 +467,7 @@ fn reconnect(
                 log::info!("[{}] reconnected", config.name);
                 // Send new writer to the driver so it can replace the stale one
                 let new_writer: Box<dyn Writer> = Box::new(TcpWriter {
+                    name: config.name.clone(),
                     stream: writer_stream,
                     scratch: Vec::new(),
                     flush_after: config.flush_after,
@@ -1155,6 +1166,62 @@ mod tests {
         assert!(result.is_err());
         // Should timeout roughly around 500ms, definitely under 5s
         assert!(elapsed < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_client_that_gives_up_reconnecting_ends_the_process_with_the_switch_on() {
+        // Upstream tears a client down once max_reconnect_tries is reached.
+        crate::interface::set_panic_on_interface_error(true);
+        let port = find_free_port();
+        let mut config = make_config(port);
+        config.name = format!("tcp-gives-up-{port}");
+        {
+            let mut runtime = config.runtime.lock().unwrap();
+            runtime.reconnect_wait = Duration::from_millis(10);
+            runtime.max_reconnect_tries = Some(1);
+        }
+        let name = config.name.clone();
+        let (tx, rx) = crate::event::channel();
+        // Nothing listens: the client starts unconnected and retries.
+        let _writer = start(config, tx).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while crate::interface::exits_for(&name) == 0 {
+            assert!(std::time::Instant::now() < deadline, "never gave up");
+            // Receiving runs the client on the test's event loop.
+            let _ = rx.recv_timeout(Duration::from_millis(10));
+        }
+        assert_eq!(crate::interface::exits_for(&name), 1);
+    }
+
+    #[test]
+    fn a_stopped_client_does_not_end_the_process() {
+        crate::interface::set_panic_on_interface_error(true);
+        let port = find_free_port();
+        let mut config = make_config(port);
+        config.name = format!("tcp-stopped-{port}");
+        {
+            let mut runtime = config.runtime.lock().unwrap();
+            runtime.reconnect_wait = Duration::from_millis(50);
+            runtime.max_reconnect_tries = Some(1);
+        }
+        let name = config.name.clone();
+        let (tx, _rx) = crate::event::channel();
+        let (_writer, control) = start_with_ifac_control(config, tx, 0, None).unwrap();
+        control.request_stop();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(crate::interface::exits_for(&name), 0);
+    }
+
+    #[test]
+    fn a_client_writer_names_itself_for_panic_on_interface_error() {
+        let port = find_free_port();
+        let listener = TcpListener::bind(format!("127.0.0.1:{}", port)).unwrap();
+        let (tx, _rx) = crate::event::channel();
+        let config = make_config(port);
+        let name = config.name.clone();
+        let writer = start(config, tx).unwrap();
+        let _server = listener.accept().unwrap();
+        assert_eq!(writer.unrecoverable_send_failure(), Some(name.as_str()));
     }
 
     #[test]

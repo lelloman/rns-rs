@@ -199,6 +199,8 @@ fn reader_loop(
             }
             Err(e) => {
                 log::warn!("[{}] pipe read error: {}", config.name, e);
+                // Upstream's read loop raises; a subprocess that ends does not.
+                crate::interface::unrecoverable(&config.name);
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = tx.send(Event::InterfaceDown(id));
@@ -366,6 +368,8 @@ impl LoopSource for PipeSource {
             }
             StreamRead::Failed(e) => {
                 log::warn!("[{}] pipe read error: {}", name, e);
+                // Upstream's read loop raises; a subprocess that ends does not.
+                crate::interface::unrecoverable(name);
                 true
             }
         };
@@ -569,6 +573,8 @@ mod tests {
 
     #[test]
     fn pipe_subprocess_exit() {
+        // A subprocess that ends is not an unrecoverable error upstream.
+        crate::interface::set_panic_on_interface_error(true);
         // Use a command that exits immediately
         let (tx, rx) = crate::event::channel();
         let config = PipeConfig {
@@ -599,6 +605,7 @@ mod tests {
             got_down,
             "should receive InterfaceDown after subprocess exits"
         );
+        assert_eq!(crate::interface::exits_for("test-pipe-exit"), 0);
     }
 
     #[test]
