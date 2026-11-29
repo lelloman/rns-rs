@@ -78,6 +78,9 @@ impl Default for BackboneClientConfig {
 /// initiator instance, and its call on every initiator reconnect (rgit
 /// `0bc5c37c`): there is no persistent instance here to reset.
 pub(super) struct BackboneClientWriter {
+    /// The interface's name when a failed send counts for
+    /// `panic_on_interface_error`: not for a peer pool member.
+    unrecoverable_name: Option<String>,
     stream: TcpStream,
     transmit_buffer: TransmitBuffer,
     egress_control: EgressControl,
@@ -143,6 +146,11 @@ impl Writer for BackboneClientWriter {
     fn loop_egress(&mut self) -> Option<LoopEgress> {
         Some(LoopEgress::budget(self.egress_control.clone()))
     }
+
+    /// Upstream tears a Backbone client down on a failed send.
+    fn unrecoverable_send_failure(&self) -> Option<&str> {
+        self.unrecoverable_name.as_deref()
+    }
 }
 
 /// Try to connect to the target host:port with timeout.
@@ -200,7 +208,9 @@ pub(crate) fn start_client_with_ifac(
     control: ListenerControl,
 ) -> io::Result<Box<dyn Writer>> {
     let stream = try_connect_client(&config, underlay_mark)?;
-    serve_client(config, tx, ifac_size, underlay_mark, control, stream)
+    // Only the Backbone peer pool starts clients this way; it reconnects
+    // them itself, and upstream has no such pool.
+    serve_client(config, tx, ifac_size, underlay_mark, control, stream, true)
 }
 
 /// Start a client that reconnects on its own, as a configured or an
@@ -239,6 +249,7 @@ pub(crate) fn start_retrying_client(
                 ifac_size,
                 underlay_mark,
                 control,
+                pooled: false,
             });
             thread::Builder::new()
                 .name(format!("bb-reconn-{}", link.config.interface_id.0))
@@ -246,10 +257,11 @@ pub(crate) fn start_retrying_client(
             return Ok(Box::new(crate::interface::UnavailableWriter));
         }
     };
-    serve_client(config, tx, ifac_size, underlay_mark, control, stream)
+    serve_client(config, tx, ifac_size, underlay_mark, control, stream, false)
 }
 
-/// Serve a client's first connection, over `stream`.
+/// Serve a client's first connection, over `stream`. `pooled` is a client
+/// the Backbone peer pool owns.
 pub(super) fn serve_client(
     config: BackboneClientConfig,
     tx: EventSender,
@@ -257,6 +269,7 @@ pub(super) fn serve_client(
     underlay_mark: Option<u32>,
     control: ListenerControl,
     stream: TcpStream,
+    pooled: bool,
 ) -> io::Result<Box<dyn Writer>> {
     let writer_stream = stream.try_clone()?;
 
@@ -271,12 +284,14 @@ pub(super) fn serve_client(
     // Initial connect: writer is None because it's returned directly to the caller
     let _ = tx.send(Event::InterfaceUp(id, None, None));
 
+    let unrecoverable_name = (!pooled).then(|| config.name.clone());
     let link = Arc::new(ClientLink {
         config,
         tx,
         ifac_size,
         underlay_mark,
         control,
+        pooled,
     });
     if let Err(error) = link.serve(stream) {
         let _ = link.tx.send(Event::InterfaceDown(id));
@@ -284,6 +299,7 @@ pub(super) fn serve_client(
     }
 
     Ok(Box::new(BackboneClientWriter {
+        unrecoverable_name,
         stream: writer_stream,
         transmit_buffer: TransmitBuffer::new(),
         egress_control: EgressControl::new(EGRESS_HIGH_WATERMARK),
@@ -297,6 +313,8 @@ pub(super) struct ClientLink {
     ifac_size: usize,
     underlay_mark: Option<u32>,
     control: ListenerControl,
+    /// Owned by the Backbone peer pool, which reconnects it.
+    pooled: bool,
 }
 
 impl ClientLink {
@@ -330,6 +348,10 @@ impl ClientLink {
                 "[{}] not reconnecting (max_reconnect_tries = 0)",
                 self.config.name
             );
+            // Upstream gives up at once and tears the client down.
+            if !self.pooled {
+                crate::interface::unrecoverable(&self.config.name);
+            }
             return;
         }
         let link = Arc::clone(self);
@@ -356,6 +378,10 @@ impl ClientLink {
             ) else {
                 if !self.control.should_stop() {
                     log::error!("[{}] reconnection failed, giving up", self.config.name);
+                    // Upstream: max_reconnect_tries reached tears it down.
+                    if !self.pooled {
+                        crate::interface::unrecoverable(&self.config.name);
+                    }
                 }
                 return;
             };
@@ -518,7 +544,9 @@ pub(super) fn client_reconnect(
                     config.name,
                     attempts
                 );
+                // Only a client that is not pooled reconnects on its own.
                 let new_writer: Box<dyn Writer> = Box::new(BackboneClientWriter {
+                    unrecoverable_name: Some(config.name.clone()),
                     stream: writer_stream,
                     transmit_buffer: TransmitBuffer::new(),
                     egress_control: EgressControl::new(EGRESS_HIGH_WATERMARK),

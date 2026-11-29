@@ -186,6 +186,7 @@ pub(super) fn connection_lost(
     mark_lost: impl FnOnce(),
 ) {
     if setup::is_ble(config) {
+        // Upstream's read loop just ends when a BLE device disconnects.
         mark_lost();
         return;
     }
@@ -193,6 +194,9 @@ pub(super) fn connection_lost(
         Some(e) => log::error!("[{}] serial read error: {}", config.name, e),
         None => log::warn!("[{}] serial port closed", config.name),
     }
+    // Upstream's read loop raises when the port fails (also over TCP),
+    // an unrecoverable error for `panic_on_interface_error`.
+    crate::interface::unrecoverable(&config.name);
 }
 
 /// The events reporting every subinterface down.

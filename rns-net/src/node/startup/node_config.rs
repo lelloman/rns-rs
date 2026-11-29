@@ -236,7 +236,7 @@ pub(super) fn node_config_from(
         announce_sig_cache_ttl: Duration::from_secs(reticulum.announce_sig_cache_ttl),
         interfaces,
         registry: None,
-        panic_on_interface_error: private || reticulum.panic_on_interface_error,
+        panic_on_interface_error: reticulum.panic_on_interface_error,
         link_proof_verify_threads: Default::default(),
         stamps: rns_config.stamps.clone(),
         #[cfg(feature = "hooks")]

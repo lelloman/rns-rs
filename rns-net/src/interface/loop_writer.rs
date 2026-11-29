@@ -544,6 +544,9 @@ impl LoopWriter {
         self.head = 0;
         self.sent = self.appended;
         self.set_writable_interest(false);
+        if let Some(name) = self.inner.unrecoverable_send_failure() {
+            super::unrecoverable(name);
+        }
         self.inner.shutdown();
         self.report_down(true);
     }
@@ -1020,6 +1023,57 @@ mod tests {
             );
         }
         assert!(seen_down);
+    }
+
+    /// A socket whose failed send upstream counts as unrecoverable.
+    struct MarkedSocket(TcpStream, &'static str);
+
+    impl Writer for MarkedSocket {
+        fn send_frame(&mut self, _data: &[u8]) -> io::Result<()> {
+            unreachable!("the loop writer writes the descriptor itself")
+        }
+
+        fn shutdown(&mut self) {
+            let _ = self.0.shutdown(std::net::Shutdown::Both);
+        }
+
+        fn unrecoverable_send_failure(&self) -> Option<&str> {
+            Some(self.1)
+        }
+    }
+
+    #[test]
+    fn a_failed_send_on_a_named_socket_ends_the_process_with_the_switch_on() {
+        crate::interface::set_panic_on_interface_error(true);
+        let name = "loop-marked-writer";
+        let (tx, _rx) = crate::event::channel();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (peer, _) = listener.accept().unwrap();
+        socket2::SockRef::from(&stream)
+            .set_send_buffer_size(4096)
+            .unwrap();
+        let fd = stream.as_raw_fd();
+        let (mut writer, metrics) = wrap(
+            Box::new(MarkedSocket(stream, name)),
+            fd,
+            InterfaceId(8),
+            "test",
+            tx,
+        );
+        let pool = SendPool::new(1);
+        let (completion, _receipt) = Completion::new(pool.try_acquire().unwrap());
+        writer
+            .enqueue_confirmed(&vec![0x22u8; 300_000], &mut Some(completion))
+            .unwrap();
+        drop(peer);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while metrics.worker_alive() {
+            assert!(Instant::now() < deadline, "send failure never observed");
+            writer.flush_pending();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(crate::interface::exits_for(name), 1);
     }
 
     /// Drops the peer and flushes until the writer sees the send failure.

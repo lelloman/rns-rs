@@ -2058,3 +2058,86 @@ fn configured_backbone_clients_are_backbone_client_interfaces() {
         }
     }
 }
+
+/// A client config named after `label`, retrying every 10 ms at most `max`
+/// times.
+fn client_config_with_tries(
+    port: u16,
+    id: u64,
+    label: &str,
+    max: Option<u32>,
+) -> BackboneClientConfig {
+    let mut config = make_client_config(port, id);
+    config.name = format!("{label}-{port}");
+    config.max_reconnect_tries = max;
+    {
+        let mut runtime = config.runtime.lock().unwrap();
+        runtime.reconnect_wait = Duration::from_millis(10);
+        runtime.max_reconnect_tries = max;
+    }
+    config
+}
+
+fn wait_for_exit(name: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while crate::interface::exits_for(name) == 0 {
+        assert!(std::time::Instant::now() < deadline, "{name} never exited");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_configured_client_that_gives_up_ends_the_process_with_the_switch_on() {
+    // Upstream tears a client down once max_reconnect_tries is reached.
+    crate::interface::set_panic_on_interface_error(true);
+    let port = find_free_port();
+    let config = client_config_with_tries(port, 9360, "bb-gives-up", Some(1));
+    let name = config.name.clone();
+    let (tx, _rx) = crate::event::channel();
+    let _writer = start_retrying_client(config, tx, 0, None, ListenerControl::new()).unwrap();
+    wait_for_exit(&name);
+}
+
+#[test]
+fn a_configured_client_with_no_reconnects_ends_the_process_when_it_is_lost() {
+    // With max_reconnect_tries = 0 upstream gives up at the first loss.
+    crate::interface::set_panic_on_interface_error(true);
+    let port = find_free_port();
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let config = client_config_with_tries(port, 9361, "bb-no-reconnects", Some(0));
+    let name = config.name.clone();
+    let (tx, rx) = crate::event::channel();
+    let writer = start_retrying_client(config, tx, 0, None, ListenerControl::new()).unwrap();
+    assert_eq!(writer.unrecoverable_send_failure(), Some(name.as_str()));
+    let (server_stream, _) = listener.accept().unwrap();
+    drop(server_stream);
+    // Receiving runs the client's reader on the test's event loop.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while crate::interface::exits_for(&name) == 0 {
+        assert!(std::time::Instant::now() < deadline, "{name} never exited");
+        let _ = recv_non_peer_event(&rx, Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_peer_pool_client_never_ends_the_process() {
+    // The Backbone peer pool reconnects its clients itself; upstream has
+    // no such pool.
+    crate::interface::set_panic_on_interface_error(true);
+    let port = find_free_port();
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let config = client_config_with_tries(port, 9362, "bb-pooled", Some(0));
+    let name = config.name.clone();
+    let (tx, rx) = crate::event::channel();
+    let writer = start_client_with_ifac(config, tx, 0, None, ListenerControl::new()).unwrap();
+    assert_eq!(writer.unrecoverable_send_failure(), None);
+    let (server_stream, _) = listener.accept().unwrap();
+    let _ = recv_non_peer_event(&rx, Duration::from_secs(1)).unwrap();
+    drop(server_stream);
+    while !matches!(
+        recv_non_peer_event(&rx, Duration::from_secs(5)).unwrap(),
+        Event::InterfaceDown(InterfaceId(9362))
+    ) {}
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(crate::interface::exits_for(&name), 0);
+}

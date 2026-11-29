@@ -572,6 +572,9 @@ impl RnsNode {
             &config_dir,
             &rns_config.filter,
         );
+        if rns_config.reticulum.panic_on_interface_error {
+            crate::interface::set_panic_on_interface_error(true);
+        }
         let shared_config = SharedClientConfig::from_reticulum(&rns_config.reticulum);
         let mut node = Self::connect_shared_with_reconnect_wait(
             shared_config,

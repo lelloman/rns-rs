@@ -182,6 +182,9 @@ impl Default for I2pConfig {
 
 /// Writer that sends HDLC-framed data over an I2P SAM stream.
 struct I2pWriter {
+    /// An outbound peer's interface name, for `panic_on_interface_error`;
+    /// `None` for a peer that connected to us.
+    unrecoverable_name: Option<String>,
     stream: std::net::TcpStream,
     /// Set when the driver detaches the peer, so an outbound peer is not
     /// reconnected, as upstream's detached `I2PInterfacePeer` stays down.
@@ -189,10 +192,14 @@ struct I2pWriter {
 }
 
 impl I2pWriter {
-    fn new(stream: std::net::TcpStream) -> (Self, Arc<AtomicBool>) {
+    fn new(
+        stream: std::net::TcpStream,
+        unrecoverable_name: Option<String>,
+    ) -> (Self, Arc<AtomicBool>) {
         let detached = Arc::new(AtomicBool::new(false));
         (
             I2pWriter {
+                unrecoverable_name,
                 stream,
                 detached: Arc::clone(&detached),
             },
@@ -216,6 +223,15 @@ impl Writer for I2pWriter {
         // Only a detach shuts a writer down; the peer stays down after it.
         self.detached.store(true, Ordering::Relaxed);
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+
+    /// Upstream tears an initiating I2P peer down on a failed send, unless
+    /// it was detached.
+    fn unrecoverable_send_failure(&self) -> Option<&str> {
+        if self.detached.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.unrecoverable_name.as_deref()
     }
 }
 
@@ -1171,7 +1187,7 @@ mod tests {
         let stream = std::net::TcpStream::connect(stream_pair.local_addr().unwrap()).unwrap();
         let up = peer_up(
             InterfaceId(40),
-            Box::new(I2pWriter::new(stream).0),
+            Box::new(I2pWriter::new(stream, None).0),
             peer_info(InterfaceId(40), "a.b32.i2p", config.ingress_control, true),
             Some(&template()),
             "I2P to a.b32.i2p".into(),

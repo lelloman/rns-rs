@@ -86,15 +86,17 @@ impl Stream {
 
     /// The writer for a client that may sleep: framed and written on a
     /// worker thread, which drops frames while the client is paused.
-    fn sleeping_writer(self, sleep_hold: ClientSleepHold) -> Box<dyn Writer> {
+    fn sleeping_writer(self, sleep_hold: ClientSleepHold, name: String) -> Box<dyn Writer> {
         match self {
             Stream::Tcp(stream) => Box::new(LocalWriter {
+                name,
                 stream,
                 sleep_hold: Some(sleep_hold),
                 transmit_buffer: TransmitBuffer::new(),
             }),
             #[cfg(target_os = "linux")]
             Stream::Unix(stream) => Box::new(LocalWriter {
+                name,
                 stream,
                 sleep_hold: Some(sleep_hold),
                 transmit_buffer: TransmitBuffer::new(),
@@ -139,6 +141,8 @@ impl Read for Stream {
 
 /// HDLC writer for a client connection the driver writes directly.
 struct ClientWriter {
+    /// The interface's name, for `panic_on_interface_error`.
+    name: String,
     stream: Stream,
     /// Reused encoding buffer for coalesced writes.
     scratch: Vec<u8>,
@@ -155,6 +159,12 @@ impl Writer for ClientWriter {
 
     fn loop_socket(&self) -> Option<RawFd> {
         Some(self.stream.as_fd().as_raw_fd())
+    }
+
+    /// Upstream tears a Local interface down on a failed send, on either
+    /// side of the shared instance.
+    fn unrecoverable_send_failure(&self) -> Option<&str> {
+        Some(&self.name)
     }
 }
 
@@ -261,8 +271,11 @@ impl ListenerSource {
         let client_id = InterfaceId(self.next_id.fetch_add(1, Ordering::Relaxed));
         let sleep_hold = android_client_sleep_hold();
         let writer: Box<dyn Writer> = match &sleep_hold {
-            Some(hold) => writer_stream.sleeping_writer(hold.clone()),
+            Some(hold) => {
+                writer_stream.sleeping_writer(hold.clone(), super::local_client_name(client_id))
+            }
             None => Box::new(ClientWriter {
+                name: super::local_client_name(client_id),
                 stream: writer_stream,
                 scratch: Vec::new(),
             }),
@@ -339,6 +352,8 @@ impl LoopSource for ClientSource {
             }
             StreamRead::Failed(e) => {
                 log::warn!("Local client {} read error: {}", self.id.0, e);
+                // Upstream tears a client down on a read error.
+                crate::interface::unrecoverable(&super::local_client_name(self.id));
                 let _ = self.tx.push_from_loop([Event::InterfaceDown(self.id)]);
                 SourceStatus::Remove
             }
@@ -365,8 +380,9 @@ fn client_stream(stream: &LocalClientStream) -> io::Result<Stream> {
 
 /// The writer of a shared-instance client's connection, written by the
 /// driver.
-pub(super) fn client_writer(stream: &LocalClientStream) -> io::Result<Box<dyn Writer>> {
+pub(super) fn client_writer(stream: &LocalClientStream, name: &str) -> io::Result<Box<dyn Writer>> {
     Ok(Box::new(ClientWriter {
+        name: name.to_owned(),
         stream: client_stream(stream)?,
         scratch: Vec::new(),
     }))

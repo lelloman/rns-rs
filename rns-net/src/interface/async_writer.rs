@@ -685,6 +685,12 @@ fn async_writer_loop(
                 interface_id.0,
                 err
             );
+            // A send cancelled because the node is stopping is no failure.
+            if err.kind() != io::ErrorKind::Interrupted && !rx.shutdown_requested() {
+                if let Some(name) = writer.unrecoverable_send_failure() {
+                    super::unrecoverable(name);
+                }
+            }
             writer.shutdown();
             rx.close_receiver();
             metrics.notify_space();
@@ -808,6 +814,45 @@ mod tests {
 
     struct FailingWriter {
         shutdown_called: Arc<AtomicBool>,
+    }
+
+    /// Fails every send, and names itself for `panic_on_interface_error`.
+    struct MarkedFailingWriter(Option<&'static str>);
+
+    impl Writer for MarkedFailingWriter {
+        fn send_frame(&mut self, _data: &[u8]) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "boom"))
+        }
+
+        fn unrecoverable_send_failure(&self) -> Option<&str> {
+            self.0
+        }
+    }
+
+    /// Send one frame through a writer that fails and wait for the
+    /// interface to be reported down.
+    fn fail_one_send(writer: MarkedFailingWriter, id: u64) {
+        let (event_tx, event_rx) = crate::event::channel();
+        let (mut writer, _) =
+            wrap_async_writer(Box::new(writer), InterfaceId(id), "marked", event_tx, 4);
+        writer.send_frame(&[1]).unwrap();
+        loop {
+            match event_rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+                crate::event::Event::InterfaceDown(InterfaceId(down)) if down == id => break,
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_send_ends_the_process_only_where_upstream_counts_it() {
+        crate::interface::set_panic_on_interface_error(true);
+        fail_one_send(MarkedFailingWriter(Some("async-marked-writer")), 9101);
+        assert_eq!(crate::interface::exits_for("async-marked-writer"), 1);
+        // A writer that does not name itself (a server-side connection, a
+        // serial port) only goes down.
+        fail_one_send(MarkedFailingWriter(None), 9102);
+        assert_eq!(crate::interface::exits_for("async-marked-writer"), 1);
     }
 
     struct RecordingWriter {

@@ -178,6 +178,7 @@ fn reader_loop(
                     return;
                 }
                 log::warn!("[{}] serial poll error: {}", config.name, e);
+                crate::interface::unrecoverable(&config.name);
                 let _ = tx.send(Event::InterfaceDown(id));
                 match reconnect(&config, &tx, &control) {
                     Some(new_reader) => {
@@ -196,6 +197,7 @@ fn reader_loop(
                 }
                 // EOF — port closed
                 log::warn!("[{}] serial port closed", config.name);
+                crate::interface::unrecoverable(&config.name);
                 let _ = tx.send(Event::InterfaceDown(id));
                 match reconnect(&config, &tx, &control) {
                     Some(new_reader) => {
@@ -226,6 +228,7 @@ fn reader_loop(
                     return;
                 }
                 log::warn!("[{}] serial read error: {}", config.name, e);
+                crate::interface::unrecoverable(&config.name);
                 let _ = tx.send(Event::InterfaceDown(id));
                 match reconnect(&config, &tx, &control) {
                     Some(new_reader) => {
@@ -343,11 +346,13 @@ impl LoopSource for SerialSource {
             StreamRead::Suspend => SourceStatus::Suspend,
             StreamRead::Closed => {
                 log::warn!("[{}] serial port closed", name);
+                crate::interface::unrecoverable(name);
                 link.connection_lost();
                 SourceStatus::Remove
             }
             StreamRead::Failed(e) => {
                 log::warn!("[{}] serial read error: {}", name, e);
+                crate::interface::unrecoverable(name);
                 link.connection_lost();
                 SourceStatus::Remove
             }
@@ -677,6 +682,36 @@ mod tests {
         assert!(matches!(event, Event::InterfaceDown(InterfaceId(42))));
 
         let _ = reader_thread.join();
+    }
+
+    #[test]
+    fn a_lost_port_ends_the_process_with_panic_on_interface_error() {
+        // Upstream's read loop raises when the port goes away.
+        crate::interface::set_panic_on_interface_error(true);
+        let (master_fd, slave_fd) = open_pty_pair().unwrap();
+        let slave = unsafe { std::fs::File::from_raw_fd(slave_fd) };
+        let (tx, _rx) = crate::event::channel();
+        let control = ListenerControl::new();
+        let reader_control = control.clone();
+        let name = "serial-lost-port";
+        let config = SerialIfaceConfig {
+            name: name.into(),
+            interface_id: InterfaceId(74),
+            ..Default::default()
+        };
+        let reader = thread::spawn(move || {
+            reader_loop(slave, InterfaceId(74), config, tx, reader_control, 0)
+        });
+        unsafe { libc::close(master_fd) };
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while crate::interface::exits_for(name) == 0 {
+            assert!(std::time::Instant::now() < deadline, "port loss not seen");
+            thread::sleep(Duration::from_millis(10));
+        }
+        // Without the switch it reconnects; stop that.
+        control.request_stop();
+        reader.join().unwrap();
+        assert_eq!(crate::interface::exits_for(name), 1);
     }
 
     #[test]

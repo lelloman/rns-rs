@@ -198,8 +198,12 @@ pub struct NodeConfig {
     pub announce_sig_cache_ttl: Duration,
     /// Custom interface registry. If `None`, uses `InterfaceRegistry::with_builtins()`.
     pub registry: Option<crate::interface::registry::InterfaceRegistry>,
-    /// If true, a single interface failing to start will abort the entire node.
-    /// If false (default), the error is logged and remaining interfaces continue.
+    /// Upstream's `panic_on_interface_error`: end the process with status
+    /// 255 when an interface hits an error upstream calls unrecoverable
+    /// (see [`crate::interface::set_panic_on_interface_error`]). The switch
+    /// is process-wide: starting a node with this set turns it on, and
+    /// starting one without it leaves it as it was. An interface that fails
+    /// to start stops the node from starting either way, as upstream.
     pub panic_on_interface_error: bool,
     /// Threads that verify and sign link packet proofs off the driver thread
     /// (`Auto`: half the CPUs the process may use, from one to four).
