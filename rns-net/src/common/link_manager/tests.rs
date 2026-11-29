@@ -8014,3 +8014,61 @@ fn local_link_traffic_counts_raw_bytes_as_upstream() {
     assert_eq!(init.local_link_traffic(), (init_rx, init_tx));
     assert_eq!(resp.local_link_traffic(), (resp_rx, resp_tx));
 }
+
+/// Upstream c40791e5 registers an outgoing resource with its link, and
+/// marks it advertised, before its advertisement is sent, so a request
+/// answering the advertisement at once finds it. The link manager only
+/// hands out the advertisement once the sender is registered and
+/// advertised, so the request that answers it is served.
+#[test]
+fn an_outgoing_resource_is_registered_before_its_advertisement_leaves() {
+    let (mut init_mgr, mut resp_mgr, link_id) = setup_active_link();
+    let mut rng = OsRng;
+    resp_mgr.set_resource_strategy(&link_id, ResourceStrategy::AcceptAll);
+
+    let adv_actions = init_mgr.send_resource(&link_id, b"registered first", None, &mut rng);
+    let managed = init_mgr.links.get(&link_id).unwrap();
+    assert_eq!(managed.outgoing_resources.len(), 1);
+    let sender = &managed.outgoing_resources[0];
+    assert_eq!(
+        sender.status,
+        rns_core::resource::ResourceStatus::Advertised
+    );
+    assert!(sender.adv_sent > 0.0);
+    assert_eq!(sender.retries_left, sender.max_adv_retries);
+
+    let deliver = |mgr: &mut LinkManager, raw: &[u8], rng: &mut OsRng| {
+        let pkt = RawPacket::unpack(raw).unwrap();
+        mgr.handle_local_delivery(
+            pkt.destination_hash,
+            raw,
+            pkt.packet_hash,
+            rns_core::transport::types::InterfaceId(0),
+            rng,
+        )
+    };
+    let sent = |actions: &[LinkManagerAction], context: u8| -> Vec<Vec<u8>> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                LinkManagerAction::SendPacket { raw, .. }
+                    if RawPacket::unpack(raw).unwrap().context == context =>
+                {
+                    Some(raw.to_vec())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+
+    let advertisements = sent(&adv_actions, constants::CONTEXT_RESOURCE_ADV);
+    assert_eq!(advertisements.len(), 1);
+    let answer = deliver(&mut resp_mgr, &advertisements[0], &mut rng);
+    let requests = sent(&answer, constants::CONTEXT_RESOURCE_REQ);
+    assert_eq!(requests.len(), 1, "the receiver requests the parts at once");
+    let served = deliver(&mut init_mgr, &requests[0], &mut rng);
+    assert!(
+        !sent(&served, constants::CONTEXT_RESOURCE).is_empty(),
+        "the immediate request finds the registered resource and gets its parts"
+    );
+}
