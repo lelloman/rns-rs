@@ -169,6 +169,9 @@ impl Driver {
             Event::DestinationStampReady { dest_hash } => {
                 self.handle_destination_stamp_ready(dest_hash)
             }
+            Event::RetryDeferredAnnounce(deferred) => {
+                self.retry_deferred_announce(deferred.0, time::now())
+            }
             Event::SendStampedPathRequest(request) => self.handle_stamped_path_request(*request),
             Event::CompleteStampedLink(keys) => self.handle_complete_stamped_link(*keys),
             Event::SendRequest {

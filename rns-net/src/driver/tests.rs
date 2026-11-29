@@ -18637,3 +18637,79 @@ fn link_distribution_names_receiving_interfaces_by_hash() {
         }]
     );
 }
+
+/// Upstream bd1024ff: a path response is built by `_announce`, so it sets
+/// the destination's announce timebase, and an announce emitted in that
+/// second is deferred.
+#[test]
+fn a_path_response_records_the_announce_timebase() {
+    use crate::announce_timebase::Admission;
+    let mut driver = new_test_driver();
+    let identity = Identity::from_private_key(&[74; 64]);
+    let dest = crate::Destination::single_in(
+        "test",
+        &["timebase"],
+        rns_core::types::IdentityHash(*identity.hash()),
+    );
+    let record = SharedAnnounceRecord {
+        name_hash: rns_core::destination::name_hash("test", &["timebase"]),
+        identity_prv_key: [74; 64],
+        app_data: None,
+    };
+    let raw = driver
+        .build_shared_announce_raw(&dest.hash.0, &record, true)
+        .unwrap();
+    let packet = RawPacket::unpack(&raw).unwrap();
+    assert_eq!(packet.context, constants::CONTEXT_PATH_RESPONSE);
+    let announce = AnnounceData::unpack(packet.data(), false).unwrap();
+    let emitted = rns_core::transport::pathfinder::timebase_from_random_blob(&announce.random_hash);
+    let timebases = driver.event_tx.announce_timebases();
+    assert_eq!(timebases.timebase(&dest.hash.0), emitted);
+    assert_eq!(timebases.admit(&dest.hash.0, emitted), Admission::Defer);
+    assert_eq!(timebases.admit(&dest.hash.0, emitted + 1), Admission::Emit);
+}
+
+/// Upstream bd1024ff: `Transport.mgmt_destinations` announce through
+/// `Destination.announce`, so a management announce in the second its
+/// destination last announced in is sent 2.5 s later, and one more while
+/// that deferral waits is dropped.
+#[test]
+fn a_timebase_equivalent_management_announce_is_deferred_then_sent() {
+    use crate::announce_timebase::Admission;
+    let (tx, rx) = event::channel();
+    let (mut driver, sent) = rediscovery_driver(tx.clone(), rx, true);
+    let identity = Identity::new(&mut OsRng);
+    let management = crate::management::management_dest_hash(identity.hash());
+    driver.transport_identity = Some(identity);
+    driver.management.config.enable_remote_management = true;
+    // A timebase one second ahead holds the gate however the clock ticks
+    // during the test, until the retry runs in a later second.
+    let emitted = time::now() as u64 + 1;
+    let timebases = driver.event_tx.announce_timebases().clone();
+    timebases.record(management, emitted);
+
+    let started = Instant::now();
+    driver.emit_management_announces(time::now());
+    driver.emit_management_announces(time::now());
+    driver.flush_writers();
+    assert!(sent_builtin_announces(&sent[0].lock().unwrap(), &management).is_empty());
+
+    shutdown_after(tx, Duration::from_secs(4));
+    driver.run();
+    driver.flush_writers();
+    assert!(started.elapsed() >= crate::announce_timebase::deferral());
+    let announces = sent_builtin_announces(&sent[0].lock().unwrap(), &management);
+    assert_eq!(
+        announces.len(),
+        1,
+        "the deferred announce, not the dropped one"
+    );
+    let resent = timebases.timebase(&management);
+    assert!(resent > emitted);
+    assert_eq!(
+        rns_core::transport::pathfinder::timebase_from_random_blob(&announces[0].random_hash),
+        resent
+    );
+    // The retry released the deferral: the next equivalent one defers again.
+    assert_eq!(timebases.admit(&management, resent), Admission::Defer);
+}

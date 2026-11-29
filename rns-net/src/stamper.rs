@@ -660,34 +660,7 @@ fn stamp_announce(inner: &Inner, job: AnnounceStampJob) {
         }
     };
     let dest_type = dest.dest_type.to_wire_constant();
-    let result = match completion {
-        Some(completion) => inner.event_tx.send(Event::SendOutboundTracked {
-            raw: packet.raw,
-            dest_type,
-            replay,
-            completion,
-            proof_key: None,
-        }),
-        None => {
-            let stored = match replay {
-                Some(replay) => inner.event_tx.send(Event::StoreSharedAnnounce {
-                    dest_hash: replay.dest_hash,
-                    name_hash: replay.name_hash,
-                    identity_prv_key: replay.identity_prv_key,
-                    app_data: replay.app_data,
-                }),
-                None => Ok(()),
-            };
-            stored.and_then(|_| {
-                inner.event_tx.send(Event::SendOutbound {
-                    raw: packet.raw,
-                    dest_type,
-                    attached_interface: None,
-                })
-            })
-        }
-    };
-    if result.is_err() {
+    if !crate::node::submit_announce(&inner.event_tx, packet, dest_type, replay, completion) {
         log::debug!("Driver is gone, dropping stamped announce");
     }
 }

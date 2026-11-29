@@ -730,8 +730,10 @@ try:
             destination.enforce_ratchets()
             emit("ratchets_enabled", version=RNS.__version__)
         elif command == "rotate_py":
+            # Rotate directly: since bd1024ff a second announce in the same
+            # second is deferred, and the rotation with it.
             destination.latest_ratchet_time = 0
-            destination.announce()
+            destination.rotate_ratchets()
             emit("python_rotated")
         elif command == "export_ratchets":
             emit("ratchet_export", identity=identity.get_private_key().hex(), data=open(destination.ratchets_path, "rb").read().hex())

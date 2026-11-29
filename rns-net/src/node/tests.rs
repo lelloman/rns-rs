@@ -4087,3 +4087,65 @@ fn an_interface_that_cannot_be_created_stops_the_node_without_panic_on_interface
     );
     assert!(error.to_string().contains("Taken port"), "{error}");
 }
+
+/// Upstream bd1024ff: `Destination.announce` defers an announce in the
+/// second the destination last announced in by 2.5 s, drops any further
+/// one while that deferral waits, and the retry emits in a newer second.
+#[test]
+fn a_timebase_equivalent_announce_is_deferred_once_and_further_ones_dropped() {
+    use crate::announce_timebase::Admission;
+    use crate::link_send::LinkSendError;
+    let node = RnsNode::start(NodeConfig::default(), Box::new(NoopCallbacks)).unwrap();
+    let identity = Identity::from_private_key(&[0x61; 64]);
+    let dest = crate::Destination::single_in(
+        "timebase",
+        &["node"],
+        rns_core::types::IdentityHash(*identity.hash()),
+    );
+    node.register_destination(dest.hash.0, dest.dest_type.to_wire_constant())
+        .unwrap();
+    let timebases = node.tx.announce_timebases().clone();
+
+    // An emitted announce records the second its random blob carries.
+    let before = crate::announce_timebase::now_secs();
+    let _ = futures::executor::block_on(node.try_announce(&dest, &identity, None).unwrap());
+    let first = timebases.timebase(&dest.hash.0);
+    assert!(first >= before && first <= crate::announce_timebase::now_secs());
+
+    // A timebase one second ahead holds the gate however the clock ticks
+    // during the test, until the retry runs in a later second.
+    let emitted = crate::announce_timebase::now_secs() + 1;
+    timebases.record(dest.hash.0, emitted);
+    let started = std::time::Instant::now();
+    let deferred = node
+        .try_announce(&dest, &identity, Some(b"deferred"))
+        .unwrap();
+    let dropped = node
+        .try_announce(&dest, &identity, Some(b"dropped"))
+        .unwrap();
+    assert_eq!(
+        futures::executor::block_on(dropped),
+        Err(LinkSendError::Interrupted)
+    );
+    // The queue-only API reports a dropped announce as upstream's caller
+    // sees it: no error, and nothing is submitted.
+    assert!(node.announce_queued(&dest, &identity, None).is_ok());
+    assert!(started.elapsed() < Duration::from_secs(1));
+
+    // The retry emits: no interface takes it, but it is not interrupted.
+    let result = futures::executor::block_on(deferred);
+    assert!(started.elapsed() >= crate::announce_timebase::deferral());
+    assert_ne!(result, Err(LinkSendError::Interrupted));
+    let resent = timebases.timebase(&dest.hash.0);
+    assert!(resent > emitted);
+    // And it released the deferral: the next equivalent one defers again.
+    assert_eq!(timebases.admit(&dest.hash.0, resent), Admission::Defer);
+    timebases.finish_deferral(&dest.hash.0);
+
+    // A queued-only announce that is deferred is submitted by its retry.
+    timebases.record(dest.hash.0, crate::announce_timebase::now_secs() + 1);
+    assert!(node.announce_queued(&dest, &identity, None).is_ok());
+    assert_eq!(timebases.admit(&dest.hash.0, 0), Admission::Drop);
+
+    node.shutdown();
+}

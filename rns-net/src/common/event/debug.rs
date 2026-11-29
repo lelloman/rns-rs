@@ -216,6 +216,12 @@ impl fmt::Debug for Event {
                 .field("dest_hash", &request.destination_hash)
                 .field("target", &request.target)
                 .finish(),
+            Event::RetryDeferredAnnounce(deferred) => one_field(
+                f,
+                "RetryDeferredAnnounce",
+                "dest_hash",
+                &deferred.0.dest_hash(),
+            ),
             Event::DestinationStampReady { dest_hash } => {
                 one_field(f, "DestinationStampReady", "dest_hash", dest_hash)
             }
