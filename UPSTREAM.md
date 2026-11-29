@@ -12,14 +12,31 @@ The current upstream reference baseline is:
 - Version metadata commit: `fd36a97220a40383ce7f0a1d0f40bc7043f4494f`
 - Release tag: none at this commit; the signed `1.6.1` tag stays on
   `cff4d03fdbd6bfb63b765280cd944756ac5cce8d` (tag object
-  `bde4cd790a78b5ed285243fcc17f6439bb582288`), three commits earlier
-- Normative commit: `606a16911d64cdbcef8ea8babb85aa8fa2f78e79`
-- Commit date: `2026-11-20 21:45:00 +0100`
-- Subject: `Require explicit static_transport_identity configuration to allow discoverable interfaces on non-transport instances`
+  `bde4cd790a78b5ed285243fcc17f6439bb582288`), four commits earlier
+- Normative commit: `20bd15cdf65e0c9227902d134b2e25220d0548d0`
+- Commit date: `2026-11-28 22:30:05 +0100`
+- Subject: `Added UV-K1 support`
 
-The normative baseline is the canonical `rgit/master` tip `606a1691`,
+The normative baseline is the canonical `rgit/master` tip `20bd15cd`,
+accepted on 2026-11-29 as a same-version Reticulum 1.6.1 advancement from
+`606a1691`. It is not on the GitHub mirror yet, whose tip is still
+`f55c0c6e`. The range has one commit:
+
+- The Python Android KISS interface supports UV-K1 radios (USB vendor
+  `0x36B7`, on the CDC-ACM driver with small USB buffers), goes offline and
+  reconnects on a write error instead of raising, and cannot start two
+  reconnect loops. rns-rs has no Android Python interfaces; its native KISS
+  interface already goes offline on a write error and reconnects only from
+  its reader.
+
+Acceptance evidence is in
+[`docs/upstream-parity/reticulum-1.6.1-rgit-4-parity.md`](docs/upstream-parity/reticulum-1.6.1-rgit-4-parity.md)
+and the detailed audit is
+[`docs/upstream-parity/reticulum-1.6.1-rgit-4-audit.md`](docs/upstream-parity/reticulum-1.6.1-rgit-4-audit.md).
+
+The previous baseline was the canonical `rgit/master` tip `606a1691`,
 accepted on 2026-11-21 as a same-version Reticulum 1.6.1 advancement from
-`f55c0c6e`. It is not on the GitHub mirror yet, whose tip is still
+`f55c0c6e`. It was not on the GitHub mirror, whose tip was still
 `f55c0c6e`. The range has one commit:
 
 - An instance with transport disabled makes an interface configured
