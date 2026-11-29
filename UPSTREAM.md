@@ -12,14 +12,33 @@ The current upstream reference baseline is:
 - Version metadata commit: `fd36a97220a40383ce7f0a1d0f40bc7043f4494f`
 - Release tag: none at this commit; the signed `1.6.1` tag stays on
   `cff4d03fdbd6bfb63b765280cd944756ac5cce8d` (tag object
-  `bde4cd790a78b5ed285243fcc17f6439bb582288`), four commits earlier
-- Normative commit: `20bd15cdf65e0c9227902d134b2e25220d0548d0`
-- Commit date: `2026-11-28 22:30:05 +0100`
-- Subject: `Added UV-K1 support`
+  `bde4cd790a78b5ed285243fcc17f6439bb582288`), six commits earlier
+- Normative commit: `c40791e5737ff6eb8caf2583e5b067268f3f332a`
+- Commit date: `2026-11-29 14:57:17 +0100`
+- Subject: `Registration ordering`
 
-The normative baseline is the canonical `rgit/master` tip `20bd15cd`,
+The normative baseline is the canonical `rgit/master` tip `c40791e5`,
 accepted on 2026-11-29 as a same-version Reticulum 1.6.1 advancement from
-`606a1691`. It is not on the GitHub mirror yet, whose tip is still
+`20bd15cd`. It is not on the GitHub mirror yet, whose tip is still
+`f55c0c6e`. The range has two commits:
+
+- A destination does not emit two announces in the same second
+  (`bd1024ff`): one that is not a path response, made in the second of the
+  destination's latest announce, is retried 2.5 s later, and further ones
+  are dropped while that retry waits. rns-rs applies the same rule to its
+  node API, stamper, path responses, built-in and discovery announces and
+  the ESP32 firmware.
+- A resource is registered with its link and marked advertised before its
+  advertisement is sent (`c40791e5`). rns-rs already does so.
+
+Acceptance evidence is in
+[`docs/upstream-parity/reticulum-1.6.1-rgit-5-parity.md`](docs/upstream-parity/reticulum-1.6.1-rgit-5-parity.md)
+and the detailed audit is
+[`docs/upstream-parity/reticulum-1.6.1-rgit-5-audit.md`](docs/upstream-parity/reticulum-1.6.1-rgit-5-audit.md).
+
+The previous baseline was the canonical `rgit/master` tip `20bd15cd`,
+accepted on 2026-11-29 as a same-version Reticulum 1.6.1 advancement from
+`606a1691`. It was not on the GitHub mirror, whose tip was still
 `f55c0c6e`. The range has one commit:
 
 - The Python Android KISS interface supports UV-K1 radios (USB vendor

@@ -5,7 +5,7 @@ Status: Complete for `RNS-Compat/1`
 Version: 1.1
 
 Compatibility baseline: Reticulum `1.6.1`, commit
-`20bd15cdf65e0c9227902d134b2e25220d0548d0` (canonical `rgit/master`, four
+`c40791e5737ff6eb8caf2583e5b067268f3f332a` (canonical `rgit/master`, six
 commits after the signed `1.6.1` tag; see [UPSTREAM.md](../UPSTREAM.md)).
 
 This document is the normative protocol specification for the wire protocol
@@ -1661,7 +1661,7 @@ ff010203041111111111111111111111111111111111111111111111111111111111111111aabbcc
 | Interface discovery stamps | generated stamps in the `rns-core/src/discovery.rs` tests | discovery suites, stamps accepted against both workblocks |
 
 The coverage map is tied to Reticulum `1.6.1` commit
-`20bd15cdf65e0c9227902d134b2e25220d0548d0`. The fixture files in the table
+`c40791e5737ff6eb8caf2583e5b067268f3f332a`. The fixture files in the table
 predate it: they were generated against earlier releases (the newest,
 `split_vectors.json`, records `1.4.2`) and were not regenerated for this
 baseline. The layouts they pin did not change between `1.4.2` and this
