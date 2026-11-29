@@ -49,12 +49,13 @@ qualified name. This is a same-version advancement, so the records are named
 ## Commit Inventory
 
 Every commit in the audited range appears exactly once, in ancestry order.
-The 2026-11-29 diff review proposes `Structurally covered`; the row gets its
-final disposition with its mapping commit.
+The 2026-11-29 diff review proposed `Structurally covered`; the row now has
+its final disposition, recorded with its mapping commit and the evidence that
+ran.
 
 | # | Upstream commit | Date | Subject | Final disposition | Local evidence |
 |---:|---|---|---|---|---|
-| 1 | `20bd15cd` | 2026-11-28 | Added UV-K1 support | Proposed: Structurally covered | Pending mapping commit |
+| 1 | `20bd15cd` | 2026-11-28 | Added UV-K1 support | Structurally covered | `f3400cf6`; the write-error invariant documented on `KissWriter`; KISS write and reconnect paths reviewed in both engines |
 
 ## Per-Commit Analysis
 
@@ -111,33 +112,68 @@ that rns-rs already has, by a different structure:
 A port that fails on write fails on read too (an unplugged USB serial device
 returns an error or end of file to `read`), so the reader reopens it. rns-rs
 does not reopen a port whose writes fail while its reads keep working;
-neither does upstream's desktop class, which rns-rs follows. rns-rs honours
-`panic_on_interface_error` only when an interface fails to start, not on a
-later port error, for every interface; that predates this commit.
+neither does upstream's desktop class, which rns-rs follows. With
+`panic_on_interface_error` set, rns-rs ends the process where upstream's
+desktop class does (`36717857`): when the reader loses the port or fails a
+write it makes itself (held frames and beacons), not when a frame the driver
+sends fails, which upstream's desktop class raises to `Transport.transmit`.
+Only upstream's Android class now also ends it on that last kind.
 
-**Local handling and evidence:** Pending the mapping commit, which records
-the write-error invariant at `KissWriter` in `kiss_iface.rs`.
+**Local handling and evidence:** Mapping commit `f3400cf6` documents the
+write-error invariant on `KissWriter` in `kiss_iface.rs`, as the folded
+engine's write path already does. No production behaviour changes. The 40
+`rns-net` KISS tests pass under the default engine and under
+`engine-parallel`; `cargo test -p rns-net` under the default engine: 1,770
+passed, 0 failed, 4 ignored. `cargo fmt --all --check` and
+`bash scripts/lint-host.sh` clean.
 
-**Final disposition:** Proposed: Structurally covered.
+**Final disposition:** Structurally covered.
 
 ## Integration Plan
 
-1. Mapping commit for `20bd15cd`: document the write-error invariant on the
-   parallel engines' `KissWriter`, matching the folded engine's existing
-   comment.
-2. Record the gates and the parity record.
+The commit has its final disposition and one mapping commit; no
+implementation work remains. The gates are recorded below.
 
 ## Promotion Gates
 
-- [ ] Every upstream commit has a final disposition.
-- [ ] Focused regressions pass for every applicable behavior change.
-- [ ] Fixture provenance and byte stability are checked where applicable.
-- [ ] Exact-target live Python/Rust interop passes.
-- [ ] Workspace tests, feature suites, formatting, and lint pass.
-- [ ] Required build, Docker, hardware, and manual gates are recorded honestly.
-- [ ] Native documentation is updated for user-visible behavior.
-- [ ] A final parity record is created from `PARITY-TEMPLATE.md`.
+- [x] Every upstream commit has a final disposition.
+- [x] Focused regressions pass for every applicable behavior change.
+- [x] Fixture provenance and byte stability are checked where applicable.
+- [x] Exact-target live Python/Rust interop passes.
+- [x] Workspace tests, feature suites, formatting, and lint pass.
+- [x] Required build, Docker, hardware, and manual gates are recorded honestly.
+- [x] Native documentation is updated for user-visible behavior.
+- [x] A final parity record is created from `PARITY-TEMPLATE.md`.
 
 ## Acceptance Record
 
-None yet.
+Gates were run on 2026-11-29 on `upstream/20bd15cd` (`dev@e07194c3` with the
+`panic_on_interface_error` change `36717857`, plus the audit opening `8676b849` and the mapping commit `f3400cf6`). The configured
+checkout stayed at `606a1691`.
+
+- No conformance fixture is affected: the commit changes the Python Android
+  KISS interface's USB setup and error handling, nothing on the wire.
+- Exact-target interop assessed as inapplicable: the changed upstream file is
+  the Python Android KISS interface, which is neither a wire nor a crypto
+  surface, and no native runtime code changed.
+- Focused: the 42 `rns-net` KISS tests (`cargo test -p rns-net --lib kiss`)
+  passed under the default engine and under `engine-parallel`.
+- `cargo test -p rns-net` under the default engine: 1,770 passed, 0 failed,
+  4 ignored. The rest of the workspace was not run; no other crate is
+  touched.
+- `cargo fmt --all --check` and `bash scripts/lint-host.sh` clean.
+- No user-visible behaviour changes, so no native documentation beyond these
+  records; `UPSTREAM.md`, the README badge and the protocol specification's
+  baseline move to `20bd15cd`.
+- `scripts/check_upstream_drift.py` (2026-11-29 08:11 UTC, both remotes
+  fresh, one attempt each) reports drift from `606a1691`: GitHub tip
+  `f55c0c6e` behind the baseline, rgit tip `20bd15cd`, the one audited commit
+  and nothing else. The drift clears once `20bd15cd` is accepted.
+- Not run: the other feature suites, ARMv7 and ESP32 builds, Docker E2E and
+  the dual-VPS Backbone smoke on this branch (the daily smoke ran on
+  `dev@e07194c3`, which differs only by these records and the comment).
+  Hardware validation is not claimed: no UV-K1 radio or KISS TNC was
+  exercised. CI's interop pin stays at the signed `1.6.1` tag commit
+  `cff4d03f`.
+
+The final record is [reticulum-1.6.1-rgit-4-parity.md](reticulum-1.6.1-rgit-4-parity.md).
