@@ -13,10 +13,14 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from vps_daily_report import (  # noqa: E402
+    classify_lxmf,
+    ensure_schema,
+    parse_lxmfmem,
     parse_utc,
     pretty_duration,
     repair_packet_freshness_history,
     status_from_json,
+    systemd_mb,
 )
 
 
@@ -191,6 +195,81 @@ class FreshnessRepairTests(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT packet_freshness_max_age_seconds FROM daily_checks WHERE capture_ts_utc='one'").fetchone()[0], 12)
         self.assertEqual(conn.execute("SELECT packet_freshness_max_age_seconds FROM daily_checks WHERE capture_ts_utc='two'").fetchone()[0], 77)
         self.assertEqual(repair_packet_freshness_history(conn), 0)
+
+
+
+def lxmf_row(**overrides: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "unit_enabled": "enabled",
+        "active": 1,
+        "ready": 1,
+        "oom_kills_24h": 0,
+        "ready_timeouts_24h": 0,
+        "swap_mb": 50,
+        "swap_max_mb": 200,
+    }
+    row.update(overrides)
+    return row
+
+
+class LxmfCheckTests(unittest.TestCase):
+    def test_parses_the_latest_lxmfmem_line(self) -> None:
+        parsed = parse_lxmfmem(
+            "[2026-12-01T06:21:26Z INFO  lxmf_rs::router] LXMFMEM store=402343 "
+            "store_peer_refs=1664817 peers=20 peer_ids=1685387 heap_mb=566.8 "
+            "heap_inuse_mb=389.8 heap_free_mb=177.0"
+        )
+        self.assertEqual(
+            parsed,
+            {
+                "lxmfmem_ts_utc": "2026-12-01 06:21:26 UTC",
+                "store_messages": 402343,
+                "peers": 20,
+                "heap_inuse_mb": 389.8,
+            },
+        )
+
+    def test_parses_a_line_with_lxmf_servers_stream_prefix(self) -> None:
+        parsed = parse_lxmfmem(
+            "[stdout] [2026-12-01T06:21:26Z INFO  lxmf_rs::router] LXMFMEM "
+            "store=402343 peers=20 heap_inuse_mb=389.8"
+        )
+        self.assertEqual(parsed["lxmfmem_ts_utc"], "2026-12-01 06:21:26 UTC")
+        self.assertEqual(parsed["store_messages"], 402343)
+
+    def test_missing_lxmfmem_line_is_unknown_not_zero(self) -> None:
+        parsed = parse_lxmfmem("")
+        self.assertIsNone(parsed["lxmfmem_ts_utc"])
+        self.assertEqual(parsed["store_messages"], -1)
+        self.assertEqual(parsed["peers"], -1)
+
+    def test_systemd_byte_properties(self) -> None:
+        self.assertEqual(systemd_mb("629145600"), 600)
+        self.assertEqual(systemd_mb("[not set]"), -1)
+        self.assertEqual(systemd_mb("infinity"), -1)
+        self.assertEqual(systemd_mb(None), -1)
+
+    def test_classifies_operator_states_apart_from_outages(self) -> None:
+        self.assertEqual(classify_lxmf(lxmf_row(unit_enabled="not-found", active=0)), "absent")
+        self.assertEqual(classify_lxmf(lxmf_row(unit_enabled="disabled", active=0)), "disabled")
+        # Enabled but stopped: what a stop of rns-server leaves behind.
+        self.assertEqual(classify_lxmf(lxmf_row(active=0)), "down")
+        self.assertEqual(classify_lxmf(lxmf_row()), "ok")
+
+    def test_degraded_when_unready_killed_or_at_its_swap_cap(self) -> None:
+        self.assertEqual(classify_lxmf(lxmf_row(ready=0)), "degraded")
+        self.assertEqual(classify_lxmf(lxmf_row(oom_kills_24h=2)), "degraded")
+        self.assertEqual(classify_lxmf(lxmf_row(ready_timeouts_24h=1)), "degraded")
+        self.assertEqual(classify_lxmf(lxmf_row(swap_mb=199)), "degraded")
+        self.assertEqual(classify_lxmf(lxmf_row(swap_mb=199, swap_max_mb=-1)), "ok")
+
+    def test_schema_adds_lxmf_checks_to_an_existing_database(self) -> None:
+        conn = sqlite3.connect(":memory:")
+        ensure_schema(conn)
+        ensure_schema(conn)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(lxmf_checks)")}
+        self.assertIn("lxmf_state", columns)
+        self.assertIn("store_messages", columns)
 
 
 if __name__ == "__main__":
