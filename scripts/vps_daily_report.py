@@ -36,6 +36,13 @@ MODE_NAMES = {
 EXPECTED_PACKET_TYPES = ("announce", "data", "linkrequest", "proof")
 EXPECTED_PACKET_DIRECTIONS = ("rx", "tx")
 PACKET_TRAFFIC_QUERY_FAILED = "__PACKET_TRAFFIC_QUERY_FAILED__"
+DEFAULT_LXMF_UNIT = "lxmf-server"
+DEFAULT_LXMF_CONTROL_PORT = 37529
+DEFAULT_LXMF_LOG = "/var/lib/lxmf-server/logs/lxmd.log"
+# lxmf-server prefixes its children's lines with the stream, e.g. "[stdout] ".
+LXMFMEM_RE = re.compile(r"\[(\d{4}-\d{2}-\d{2}T[0-9:.]+)Z?\s[^\]]*\]\s+LXMFMEM\s+(.*)$")
+# lxmd's cgroup swap counts as "near its cap" at this fraction of MemorySwapMax.
+LXMF_SWAP_PRESSURE_FRACTION = 0.9
 
 
 def run(cmd: list[str]) -> str:
@@ -126,6 +133,22 @@ def parse_args() -> argparse.Namespace:
         "--dev-ref",
         default=DEFAULT_DEV_REF,
         help="Local git ref used as the dev version baseline",
+    )
+    parser.add_argument(
+        "--lxmf-unit",
+        default=DEFAULT_LXMF_UNIT,
+        help="systemd unit of the co-located LXMF propagation node",
+    )
+    parser.add_argument(
+        "--lxmf-control-port",
+        type=int,
+        default=DEFAULT_LXMF_CONTROL_PORT,
+        help="Remote lxmf-server control-plane port (serves /readyz)",
+    )
+    parser.add_argument(
+        "--lxmf-log",
+        default=DEFAULT_LXMF_LOG,
+        help="Remote lxmd log file, read for the latest LXMFMEM line",
     )
     parser.add_argument(
         "--stdout-summary",
@@ -431,6 +454,32 @@ def ensure_schema(conn: sqlite3.Connection) -> int:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS lxmf_checks (
+            capture_ts_utc TEXT PRIMARY KEY,
+            unit TEXT NOT NULL,
+            unit_enabled TEXT NOT NULL,
+            active INTEGER NOT NULL,
+            active_since_utc TEXT,
+            ready INTEGER NOT NULL,
+            restarts INTEGER NOT NULL,
+            oom_kills_24h INTEGER NOT NULL,
+            ready_timeouts_24h INTEGER NOT NULL,
+            memory_mb INTEGER NOT NULL,
+            memory_max_mb INTEGER NOT NULL,
+            swap_mb INTEGER NOT NULL,
+            swap_max_mb INTEGER NOT NULL,
+            lxmd_version TEXT NOT NULL,
+            lxmfmem_ts_utc TEXT,
+            store_messages INTEGER NOT NULL,
+            peers INTEGER NOT NULL,
+            heap_inuse_mb REAL NOT NULL,
+            lxmf_state TEXT NOT NULL,
+            FOREIGN KEY (capture_ts_utc) REFERENCES daily_checks(capture_ts_utc) ON DELETE CASCADE
+        )
+        """
+    )
     return repair_packet_freshness_history(conn)
 
 
@@ -528,6 +577,103 @@ def status_from_json(
     return status, rows
 
 
+def systemd_mb(value: str | None) -> int:
+    """A systemd byte property in whole MB; -1 when unset, infinite or missing."""
+    if value is None or not value.isdigit():
+        return -1
+    return int(value) // (1024 * 1024)
+
+
+def int_or(value: str | None, default: int = -1) -> int:
+    try:
+        return int(value) if value is not None else default
+    except ValueError:
+        return default
+
+
+def parse_lxmfmem(line: str) -> dict[str, object]:
+    match = LXMFMEM_RE.search(line.strip())
+    if not match:
+        return {"lxmfmem_ts_utc": None, "store_messages": -1, "peers": -1, "heap_inuse_mb": -1.0}
+    fields = dict(KV_RE.findall(match.group(2)))
+    stamp = match.group(1).replace("T", " ")
+    return {
+        "lxmfmem_ts_utc": f"{stamp} UTC",
+        "store_messages": int_or(fields.get("store")),
+        "peers": int_or(fields.get("peers")),
+        "heap_inuse_mb": float(fields.get("heap_inuse_mb", -1.0)),
+    }
+
+
+def classify_lxmf(lxmf: dict[str, object]) -> str:
+    """One word for the LXMF node: absent, disabled, down, degraded or ok.
+
+    A unit that is disabled and stopped is an operator decision, not an
+    outage. An enabled unit that is not running is down: it is not brought
+    back when rns-server, which it requires, is restarted.
+    """
+    if lxmf["unit_enabled"] in ("", "not-found"):
+        return "absent"
+    if not lxmf["active"]:
+        return "disabled" if lxmf["unit_enabled"] != "enabled" else "down"
+    swap_max = int(lxmf["swap_max_mb"])
+    swap_pressure = swap_max > 0 and int(lxmf["swap_mb"]) >= swap_max * LXMF_SWAP_PRESSURE_FRACTION
+    if (
+        lxmf["ready"] != 1
+        or int(lxmf["oom_kills_24h"]) != 0
+        or int(lxmf["ready_timeouts_24h"]) != 0
+        or swap_pressure
+    ):
+        return "degraded"
+    return "ok"
+
+
+def collect_lxmf(ssh_host: str, unit: str, control_port: int, log_path: str) -> dict[str, object]:
+    quoted_unit = shlex.quote(unit)
+    script = f"""
+set -uo pipefail
+echo "ENABLED=$(systemctl is-enabled {quoted_unit} 2>/dev/null || true)"
+systemctl show {quoted_unit} -p ActiveState -p ActiveEnterTimestamp -p NRestarts \\
+  -p MemoryCurrent -p MemoryMax -p MemorySwapCurrent -p MemorySwapMax 2>/dev/null || true
+if [ "$(systemctl is-active {quoted_unit} 2>/dev/null)" = active ]; then
+  echo "READYZ=$(curl -s -o /dev/null -w '%{{http_code}}' -m 10 http://127.0.0.1:{control_port}/readyz || true)"
+fi
+echo "LXMD_VERSION=$(/usr/local/bin/lxmd --version 2>/dev/null || true)"
+count_journal() {{
+  local output status
+  output=$(timeout 180s journalctl -u {quoted_unit} --since '24 hours ago' --no-pager --grep "$1" -q 2>/dev/null)
+  status=$?
+  case "$status" in
+    0|1) if [ -n "$output" ]; then printf '%s\\n' "$output" | wc -l; else echo 0; fi ;;
+    *) echo -1 ;;
+  esac
+}}
+echo "OOM_KILLS_24H=$(count_journal 'killed by the OOM killer')"
+echo "READY_TIMEOUTS_24H=$(count_journal 'did not become ready')"
+echo "LXMFMEM=$(grep -a LXMFMEM {shlex.quote(log_path)} 2>/dev/null | tail -n 1)"
+"""
+    kv = parse_kv(run_ssh(ssh_host, script))
+    readyz = kv.get("READYZ")
+    lxmf: dict[str, object] = {
+        "unit": unit,
+        "unit_enabled": kv.get("ENABLED", ""),
+        "active": int(kv.get("ActiveState") == "active"),
+        "active_since_utc": kv.get("ActiveEnterTimestamp") or None,
+        "ready": -1 if readyz is None else int(readyz == "200"),
+        "restarts": int_or(kv.get("NRestarts")),
+        "oom_kills_24h": int_or(kv.get("OOM_KILLS_24H")),
+        "ready_timeouts_24h": int_or(kv.get("READY_TIMEOUTS_24H")),
+        "memory_mb": systemd_mb(kv.get("MemoryCurrent")),
+        "memory_max_mb": systemd_mb(kv.get("MemoryMax")),
+        "swap_mb": systemd_mb(kv.get("MemorySwapCurrent")),
+        "swap_max_mb": systemd_mb(kv.get("MemorySwapMax")),
+        "lxmd_version": kv.get("LXMD_VERSION", ""),
+    }
+    lxmf.update(parse_lxmfmem(kv.get("LXMFMEM", "")))
+    lxmf["lxmf_state"] = classify_lxmf(lxmf)
+    return lxmf
+
+
 def classify(snapshot: dict[str, object]) -> str:
     statsd_expected = bool(snapshot.get("child_rns_statsd_present"))
     sentineld_expected = bool(snapshot.get("child_rns_sentineld_present"))
@@ -567,11 +713,16 @@ def collect_snapshot(
     http_port: int,
     report_date_override: str | None,
     version_refs: dict[str, object],
+    lxmf_unit: str = DEFAULT_LXMF_UNIT,
+    lxmf_control_port: int = DEFAULT_LXMF_CONTROL_PORT,
+    lxmf_log: str = DEFAULT_LXMF_LOG,
 ) -> tuple[
     dict[str, object],
     list[dict[str, object]],
     list[dict[str, object]],
     list[dict[str, object]],
+    list[dict[str, object]],
+    dict[str, object],
 ]:
     ssh_host = ssh_target or host
     quoted_config = shlex.quote(config_dir)
@@ -805,7 +956,8 @@ ORDER BY packet_type, direction;
         "public_interfaces_up": sum(1 for row in public_interfaces if row["status"]),
     }
     snapshot["health_state"] = classify(snapshot)
-    return snapshot, memstats, packet_rows, packet_traffic_rows, interface_rows
+    lxmf = collect_lxmf(ssh_host, lxmf_unit, lxmf_control_port, lxmf_log)
+    return snapshot, memstats, packet_rows, packet_traffic_rows, interface_rows, lxmf
 
 
 def write_db(
@@ -815,6 +967,7 @@ def write_db(
     packet_rows: list[dict[str, object]],
     packet_traffic_rows: list[dict[str, object]],
     interface_rows: list[dict[str, object]],
+    lxmf: dict[str, object] | None = None,
 ) -> int:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
@@ -995,6 +1148,19 @@ def write_db(
                 for row in interface_rows
             ],
         )
+        if lxmf is not None:
+            columns = [
+                "unit", "unit_enabled", "active", "active_since_utc", "ready",
+                "restarts", "oom_kills_24h", "ready_timeouts_24h", "memory_mb",
+                "memory_max_mb", "swap_mb", "swap_max_mb", "lxmd_version",
+                "lxmfmem_ts_utc", "store_messages", "peers", "heap_inuse_mb",
+                "lxmf_state",
+            ]
+            conn.execute(
+                f"INSERT INTO lxmf_checks (capture_ts_utc, {', '.join(columns)}) "
+                f"VALUES ({', '.join('?' * (len(columns) + 1))})",
+                (capture_ts, *(lxmf[column] for column in columns)),
+            )
     conn.close()
     return repaired_freshness_rows
 
@@ -1002,13 +1168,16 @@ def write_db(
 def main() -> int:
     args = parse_args()
     version_refs = expected_binary_versions(args.master_ref, args.dev_ref)
-    snapshot, memstats, packet_rows, packet_traffic_rows, interface_rows = collect_snapshot(
+    snapshot, memstats, packet_rows, packet_traffic_rows, interface_rows, lxmf = collect_snapshot(
         args.host,
         args.ssh_target,
         args.config_dir,
         args.http_port,
         args.date,
         version_refs,
+        args.lxmf_unit,
+        args.lxmf_control_port,
+        args.lxmf_log,
     )
     db_path = pathlib.Path(args.db_path)
     repaired_freshness_rows = write_db(
@@ -1018,6 +1187,7 @@ def main() -> int:
         packet_rows,
         packet_traffic_rows,
         interface_rows,
+        lxmf,
     )
     if args.stdout_summary:
         public_interfaces = [row for row in interface_rows if row["public_candidate"]]
@@ -1055,6 +1225,7 @@ def main() -> int:
                         for row in packet_traffic_rows
                     },
                     "idle_timeout_events_24h": snapshot["idle_timeout_events_24h"],
+                    "lxmf": lxmf,
                     "backbone_up_count": snapshot["backbone_up_count"],
                     "named_peer_up_count": snapshot["named_peer_up_count"],
                     "named_peer_total_count": snapshot["named_peer_total_count"],

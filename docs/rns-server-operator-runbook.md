@@ -546,6 +546,30 @@ peers that are down in `named_peers_down`. Rows captured before 2026-10-27 have
 `named_peer_total_count = -1` (not collected), and their two up-counts skip one
 public interface, so they can read one lower than the true value.
 
+Each snapshot also checks the LXMF propagation node that runs beside
+`rns-server` (`lxmf-server.service`, from lxmf-rs) and stores one row in
+`lxmf_checks`: whether the unit is enabled and active, `/readyz` on its control
+plane (port 37529), systemd's restart count, out-of-memory kills and ready
+timeouts in the last 24 hours, the cgroup's memory and swap against
+`MemoryMax` and `MemorySwapMax`, the `lxmd` version, and the store size, peer
+count and heap in use from the latest `LXMFMEM` log line. `lxmf_state`
+summarizes them:
+
+- `ok`: active, ready, no kills or ready timeouts in 24 hours, swap below 90%
+  of its cap.
+- `degraded`: active, but not ready, killed or timed out in the last 24 hours,
+  or swap at 90% of its cap or more.
+- `down`: the unit is enabled but not running. `lxmf-server` requires
+  `rns-server`, so stopping `rns-server` for a deploy or rollback stops it, and
+  starting `rns-server` does not start it again. After every `rns-server`
+  deploy on a host with an enabled LXMF node, run
+  `systemctl start lxmf-server` and check `/readyz`.
+- `disabled`: disabled and stopped on purpose (vps-us, since 2026-11-18).
+- `absent`: no such unit.
+
+`-1` means unknown here too. The LXMF state does not change `health_state`,
+which stays about `rns-server`.
+
 The `primary_peer_name` and `primary_peer_up` columns are legacy and are no
 longer collected; new rows store `''` and `0`. The collector used to label the
 first public interface in the node's status list as the "primary" peer, but
@@ -640,6 +664,24 @@ restarted, or reconfigured anything; if not, say so.>
 traffic queries succeeded or a `-1` sentinel was recorded, and the
 `integrity_check` and `vps_history_dashboard.py --check` results. Name any
 configured peer that was down.>
+
+## LXMF propagation node
+
+| Metric | vps-eu | vps-us |
+| --- | ---: | ---: |
+| State (`lxmf_state`) | <ok/degraded/down/disabled> | <...> |
+| Unit enabled / active / ready | <...> | <...> |
+| Active since | <...> | <...> |
+| Restarts; OOM kills and ready timeouts, 24h | <n>; <n> / <n> | <...> |
+| Memory / cap, MB | <n> / <n> | <...> |
+| Swap / cap, MB | <n> / <n> | <...> |
+| Stored messages | <n> | <...> |
+| Peers | <n> | <...> |
+| Heap in use, MB | <n> | <...> |
+| lxmd version | <...> | <...> |
+
+<Explain any state other than `ok` or an intended `disabled`: what killed or
+stopped the node, and whether it needs action.>
 
 ## Version drift
 
