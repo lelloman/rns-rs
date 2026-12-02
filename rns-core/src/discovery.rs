@@ -86,6 +86,11 @@ pub const DEFAULT_STAMP_VALUE: StampCost = StampCost::from_whole(16);
 /// the infohash itself, the same format as network stamps.
 pub const WORKBLOCK_EXPAND_ROUNDS: u32 = 0;
 
+/// Workblock expand rounds of discovery stamps from stacks before 1.6.2
+/// (`InterfaceAnnouncer.WORKBLOCK_EXPAND_ROUNDS_LEGACY`, upstream bc848250).
+/// Receivers still accept them; upstream drops this in 1.6.3.
+pub const WORKBLOCK_EXPAND_ROUNDS_LEGACY: u32 = 20;
+
 /// Stamp size in bytes
 pub const STAMP_SIZE: usize = 32;
 
@@ -484,15 +489,14 @@ pub fn parse_interface_announce_with_identity(
         let infohash = sha256(&packed);
         // Upstream aaf08e61, transitional: a stamp is valid against the
         // unexpanded workblock (the infohash itself) or, failing that,
-        // the one `WORKBLOCK_EXPAND_ROUNDS` gives, and its value comes
-        // from whichever it is valid against. Since 077f2eb1 both are the
-        // unexpanded workblock.
-        let unexpanded = stamp_workblock(&infohash, 0);
+        // the legacy 20-round one (bc848250), and its value comes from
+        // whichever it is valid against.
+        let unexpanded = stamp_workblock(&infohash, WORKBLOCK_EXPAND_ROUNDS);
         let (workblock, value) = if stamp_valid(&stamp, required_stamp_value, &unexpanded) {
             let value = stamp_value(&unexpanded, &stamp);
             (unexpanded, value)
         } else {
-            let expanded = stamp_workblock(&infohash, WORKBLOCK_EXPAND_ROUNDS);
+            let expanded = stamp_workblock(&infohash, WORKBLOCK_EXPAND_ROUNDS_LEGACY);
             let value = stamp_value(&expanded, &stamp);
             (expanded, value)
         };
@@ -1095,11 +1099,10 @@ mod tests {
     }
 
     #[test]
-    fn discovery_stamps_are_checked_against_the_unexpanded_workblock() {
-        // Upstream 077f2eb1 checks a stamp against the unexpanded workblock
-        // (the infohash) and falls back to `WORKBLOCK_EXPAND_ROUNDS`, now
-        // also 0, so a stamp made against the 20-round workblock that
-        // earlier announcers used is rejected.
+    fn discovery_stamps_against_either_workblock_are_accepted() {
+        // Upstream bc848250 checks a stamp against the unexpanded workblock
+        // (the infohash), which announcers use since 077f2eb1, and falls
+        // back to the 20-round workblock of earlier announcers.
         let packed = msgpack::pack(&Value::Map(discovery_entries(
             "BackboneInterface",
             Some("example.com"),
@@ -1132,7 +1135,7 @@ mod tests {
         );
 
         assert_eq!(WORKBLOCK_EXPAND_ROUNDS, 0);
-        let expanded_block = stamp_workblock(&infohash, 20);
+        let expanded_block = stamp_workblock(&infohash, WORKBLOCK_EXPAND_ROUNDS_LEGACY);
         // A 20-round stamp that is not also valid against the infohash.
         let mut expanded = [0u8; STAMP_SIZE];
         for counter in 0u64.. {
@@ -1143,7 +1146,19 @@ mod tests {
                 break;
             }
         }
-        assert!(parse(&app_data(&expanded)).is_none());
+        let discovered = parse(&app_data(&expanded)).expect("legacy stamp accepted");
+        assert_eq!(
+            discovered.stamp_value,
+            stamp_value(&expanded_block, &expanded)
+        );
+
+        // A stamp valid against neither is still rejected.
+        let mut invalid = [0xffu8; STAMP_SIZE];
+        while stamp_valid(&invalid, cost, &infohash) || stamp_valid(&invalid, cost, &expanded_block)
+        {
+            invalid[0] = invalid[0].wrapping_sub(1);
+        }
+        assert!(parse(&app_data(&invalid)).is_none());
     }
 
     #[test]

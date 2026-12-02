@@ -1281,7 +1281,9 @@ The stamp is generated over the unexpanded workblock (Section 10.2),
 `SHA256(info)` itself, at the interface's discovery stamp value (16 by
 default); stacks before 1.6.2 used a 20-round expanded workblock. A receiver
 accepts a stamp that meets its required value against the unexpanded
-workblock, and takes the value from it. Receivers ignore discovery announces with more than 127 hops.
+workblock or, failing that, against the legacy 20-round expanded one, and
+takes the value from the workblock it is valid against. Upstream plans to
+drop the legacy fallback in 1.6.3. Receivers ignore discovery announces with more than 127 hops.
 
 A node with transport disabled announces its discoverable interfaces only
 when `static_transport_identity` is set (Section 15.3).
