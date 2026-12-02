@@ -311,7 +311,7 @@ impl RnsNode {
         clippy::too_many_arguments,
         reason = "one argument per client setting the public connect functions pass through"
     )]
-    fn connect_shared_with_reconnect_wait(
+    pub(crate) fn connect_shared_with_reconnect_wait(
         config: SharedClientConfig,
         callbacks: Box<dyn Callbacks>,
         reconnect_wait: Duration,

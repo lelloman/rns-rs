@@ -208,8 +208,21 @@ impl RemoteManagementClient {
         };
 
         let shared_config = SharedClientConfig::from_reticulum(&rns_config.reticulum);
-        let mut node = RnsNode::connect_shared(shared_config, Box::new(callbacks))
-            .map_err(|_| RemoteManagementError::ConnectShared)?;
+        // Upstream rnstatus and rnpath start a full `RNS.Reticulum` on the
+        // config directory, which applies its `[stamps]` section and
+        // `hop_limiter` in a shared instance client too: the announce and
+        // path request costs it requires and the stamps it emits.
+        let mut node = RnsNode::connect_shared_with_reconnect_wait(
+            shared_config,
+            Box::new(callbacks),
+            Duration::from_secs(8),
+            None,
+            &rns_config.stamps,
+            rns_config.reticulum.hop_limiter,
+            false,
+            Default::default(),
+        )
+        .map_err(|_| RemoteManagementError::ConnectShared)?;
         // Upstream rnstatus and rnpath register both types, so a shared
         // instance filtering announces still answers their path requests.
         node.use_shared_instance_rpc(&config_dir, &rns_config.reticulum);
