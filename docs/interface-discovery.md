@@ -185,7 +185,7 @@ defaults), as upstream does since `9b464382`. A discovered interface is only
 auto-connected when those costs are within this node's own `destination_value`
 and `pr_value`, so that the node can produce stamps the remote accepts; an
 interface that announces no costs requires none. Like upstream, auto-connect
-requires Reticulum 1.5.7 or later for `RNS` announcers; rns-rs announcers are
+requires Reticulum 1.6.1 or later for `RNS` announcers (1.5.7 before 1.6.2); rns-rs announcers are
 trusted whatever their version.
 
 ## Advertised locations
