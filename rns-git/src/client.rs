@@ -925,6 +925,11 @@ mod tests {
 
         let mut python = PythonRngitPeer::spawn_reidentify_required();
         let ready = python.wait_for_ready();
+        if !ready.stamps {
+            // Since 1.6.2 (e2b846b6) the client drops unstamped announces.
+            eprintln!("Skipping: Python RNS predates destination stamps");
+            return;
+        }
         let tmp = tempfile::tempdir().unwrap();
         let rns_dir = tmp.path().join("client-rns");
         std::fs::create_dir_all(&rns_dir).unwrap();
@@ -983,6 +988,11 @@ mod tests {
 
         let mut python = PythonRngitPeer::spawn();
         let ready = python.wait_for_ready();
+        if !ready.stamps {
+            // Since 1.6.2 (e2b846b6) the client drops unstamped announces.
+            eprintln!("Skipping: Python RNS predates destination stamps");
+            return;
+        }
         let tmp = tempfile::tempdir().unwrap();
         let rns_dir = tmp.path().join("client-rns");
         std::fs::create_dir_all(&rns_dir).unwrap();
@@ -1026,6 +1036,8 @@ mod tests {
     struct PythonReady {
         port: u16,
         dest_hash: String,
+        /// Whether the Python peer stamps its announces (1.6.0 and later).
+        stamps: bool,
     }
 
     struct PythonRngitPeer {
@@ -1078,7 +1090,12 @@ mod tests {
             assert_eq!(parts.next(), Some("READY"));
             let port = parts.next().unwrap().parse().unwrap();
             let dest_hash = parts.next().unwrap().to_string();
-            PythonReady { port, dest_hash }
+            let stamps = parts.next() == Some("1");
+            PythonReady {
+                port,
+                dest_hash,
+                stamps,
+            }
         }
 
         fn wait_for_event(&mut self, prefix: &str) -> String {
@@ -1154,6 +1171,12 @@ mod tests {
   share_instance = No
   panic_on_interface_error = No
 
+# The Python peer stamps its announces to this cost; the client stamps its
+# path requests cheaply too.
+[stamps]
+  destination_cost = 8
+  pr_value = 8
+
 [interfaces]
   [[Python RNGit Test TCP]]
     type = TCPClientInterface
@@ -1201,9 +1224,14 @@ require_reidentify = os.environ.get("RNGIT_TEST_REQUIRE_REIDENTIFY") == "1"
 identifications = 0
 requests = 0
 reticulum = RNS.Reticulum(configdir=config_dir)
-# Since 1.6.1 emitted announces and path requests are stamped by default, and
-# grinding a destination stamp in Python outlasts the client's timeouts.
-if hasattr(RNS.Transport, "STAMP_DESTINATIONS"): RNS.Transport.STAMP_DESTINATIONS = False
+# Since 1.6.2 (e2b846b6) the Rust client drops unstamped announces, so the
+# peer stamps its announces, to the client's cheap configured cost: grinding
+# the default 25 in Python outlasts the client's timeouts. Releases before
+# 1.6.0 cannot stamp, and the tests skip.
+stamps = hasattr(RNS.Transport, "STAMP_DESTINATIONS")
+if stamps:
+    RNS.Transport.STAMP_DESTINATIONS = True
+    RNS.Transport.DESTINATION_VALUE = 8
 if hasattr(RNS.Transport, "STAMP_PRS"): RNS.Transport.STAMP_PRS = False
 identity = RNS.Identity()
 destination = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE, "git", "repositories")
@@ -1248,7 +1276,7 @@ def announce_loop():
         time.sleep(0.25)
 
 threading.Thread(target=announce_loop, daemon=True).start()
-emit("READY", port, destination.hash.hex())
+emit("READY", port, destination.hash.hex(), int(stamps))
 
 signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
 try:

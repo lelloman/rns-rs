@@ -415,7 +415,19 @@ fn start_rust_node_with_store(
     tx: Sender<RustEvent>,
     ratchet_store: Option<std::sync::Arc<dyn rns_net::storage::RatchetStore>>,
 ) -> RnsNode {
-    start_rust_node_with(port, tx, ratchet_store, None, Default::default())
+    start_rust_node_with(port, tx, ratchet_store, None, unenforced_stamps())
+}
+
+/// The stamp settings of Rust nodes in tests that are not about stamps.
+/// Without a stamp store they announce unstamped, and the Python peer emits
+/// unstamped too; since 1.6.2 (e2b846b6) both would otherwise drop what the
+/// other sends.
+fn unenforced_stamps() -> rns_net::config::StampsSection {
+    rns_net::config::StampsSection {
+        stamps_enforced: false,
+        lr_stamps_enforced: false,
+        ..Default::default()
+    }
 }
 
 fn start_rust_node_with(
@@ -622,6 +634,10 @@ reticulum = RNS.Reticulum(configdir=config_dir)
 # emits unstamped unless a command asks for a stamp.
 if hasattr(RNS.Transport, "STAMP_DESTINATIONS"): RNS.Transport.STAMP_DESTINATIONS = False
 if hasattr(RNS.Transport, "STAMP_PRS"): RNS.Transport.STAMP_PRS = False
+# Since 1.6.2 (e2b846b6) stamps are also enforced by default, so the
+# unstamped announces and requests the Rust nodes send are accepted.
+if hasattr(RNS.Transport, "STAMPS_ENFORCED"): RNS.Transport.STAMPS_ENFORCED = False
+if hasattr(RNS.Transport, "LR_STAMPS_ENFORCED"): RNS.Transport.LR_STAMPS_ENFORCED = False
 identity = RNS.Identity()
 destination = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE, "interop", "python")
 destination.set_default_app_data(b"python-appdata")

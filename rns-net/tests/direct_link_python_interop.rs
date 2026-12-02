@@ -61,6 +61,10 @@ RNS.Reticulum(configdir=config_dir)
 # destination stamp in Python outlasts the test's wait for the announce.
 if hasattr(RNS.Transport, "STAMP_DESTINATIONS"): RNS.Transport.STAMP_DESTINATIONS = False
 if hasattr(RNS.Transport, "STAMP_PRS"): RNS.Transport.STAMP_PRS = False
+# Since 1.6.2 (e2b846b6) stamps are also enforced by default; the Rust node
+# turns enforcement off too, as neither side stamps here.
+if hasattr(RNS.Transport, "STAMPS_ENFORCED"): RNS.Transport.STAMPS_ENFORCED = False
+if hasattr(RNS.Transport, "LR_STAMPS_ENFORCED"): RNS.Transport.LR_STAMPS_ENFORCED = False
 
 class AppMessage(MessageBase):
     MSGTYPE = 0x0101
@@ -310,6 +314,12 @@ fn start_rust_node(python_port: u16, tx: Sender<RustEvent>) -> RnsNode {
             direct_connect_allowed_identities: Vec::new(),
             direct_connect_reupgrade: Default::default(),
             probe_rate_limit: Default::default(),
+            // The Python peer announces unstamped.
+            stamps: rns_net::config::StampsSection {
+                stamps_enforced: false,
+                lr_stamps_enforced: false,
+                ..Default::default()
+            },
             ..Default::default()
         },
         Box::new(TestCallbacks(tx)),

@@ -2625,6 +2625,11 @@ RNS.Transport.STAMP_DESTINATIONS = False
 RNS.Transport.STAMP_PRS = False
 network = RNS.Identity.from_file(sys.argv[2])
 request = sys.argv[3] == "request"
+if request:
+    # Since 1.6.2 (e2b846b6) the publisher drops unstamped path requests;
+    # these are stamped to its cheap configured cost.
+    RNS.Transport.STAMP_PRS = True
+    RNS.Transport.PR_VALUE = 8
 pending = {
     "instance": RNS.Destination.hash(network, "rnstransport", "network", "instance", RNS.hexrep(network.hash, delimit=False)),
     "network": RNS.Destination.hash(network, "rnstransport", "network"),
@@ -2763,6 +2768,19 @@ fn python_validates_rust_network_destination_announces() {
 
     // The next announces are hours away: a receiver that starts now learns
     // the destinations from the publisher's answers to its path requests.
+    // Since 1.6.2 (e2b846b6) the publisher drops unstamped path requests,
+    // and releases before 1.6.0 cannot stamp them.
+    let mut probe = Command::new("python3");
+    probe.args([
+        "-c",
+        "import RNS; print(hasattr(RNS.Transport, 'STAMP_PRS'))",
+    ]);
+    let probe = run(probe);
+    assert_success(&probe, "probe RNS.Transport.STAMP_PRS");
+    if String::from_utf8_lossy(&probe.stdout).trim() != "True" {
+        eprintln!("Python Reticulum predates path request stamps; skipping the requester");
+        return;
+    }
     let (request, _) = receiver("requester", "request");
     check(&run(request), &publisher_log);
 }
