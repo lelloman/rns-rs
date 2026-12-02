@@ -4,8 +4,15 @@ use super::*;
 
 pub(super) use super::fuzz::{config, interface};
 
+/// An engine that accepts unstamped traffic, as the fixtures here build it
+/// (stamps are enforced by default since upstream e2b846b6).
 pub(super) fn engine(transport_enabled: bool) -> TransportEngine {
-    TransportEngine::new(config(transport_enabled))
+    let mut engine = TransportEngine::new(config(transport_enabled));
+    engine.set_stamp_requirements(super::types::StampRequirements {
+        enforced: false,
+        ..Default::default()
+    });
+    engine
 }
 
 /// A HEADER_1 announce frame for `destination_hash` carrying `payload`.

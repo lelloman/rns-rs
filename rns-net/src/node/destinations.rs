@@ -99,7 +99,8 @@ impl RnsNode {
     ///
     /// When enabled, incoming link requests whose stamp value is below the
     /// destination's [`link_cost`](Self::link_cost) are dropped. Defaults to
-    /// `rns_core::constants::LR_STAMPS_ENFORCED` (off, as upstream).
+    /// `rns_core::constants::LR_STAMPS_ENFORCED` (on since upstream
+    /// e2b846b6).
     pub fn set_link_request_stamps_enforced(&self, enforced: bool) {
         self.tx.link_request_costs().set_enforced(enforced);
     }

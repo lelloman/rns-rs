@@ -15,7 +15,7 @@ fn make_dest_keys(rng: &mut dyn Rng) -> (Ed25519PrivateKey, [u8; 32]) {
 
 #[test]
 fn test_register_link_destination() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = make_rng(0x01);
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     let dest_hash = [0xDD; 16];
@@ -34,7 +34,7 @@ fn test_register_link_destination() {
 
 #[test]
 fn test_create_link() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = OsRng;
     let dest_hash = [0xDD; 16];
 
@@ -61,7 +61,7 @@ fn test_create_link() {
 
 #[test]
 fn create_link_with_stamped_keys_emits_stamped_link_request() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = OsRng;
     let dest_hash = [0xDC; 16];
     let sig_pub_bytes = [0xAA; 32];
@@ -112,7 +112,7 @@ fn every_outbound_link_request_signals_aes_256_cbc() {
         (signalled_mtu.is_some(), mode)
     };
 
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     assert_eq!(signalled_mode(&mut mgr, None), (true, LinkMode::Aes256Cbc));
     let mut stamped = OsRng;
     let keys = (
@@ -131,7 +131,7 @@ fn every_outbound_link_request_signals_aes_256_cbc() {
 
 #[test]
 fn an_aes_128_link_request_is_dropped_without_a_proof() {
-    let mut manager = LinkManager::new();
+    let mut manager = LinkManager::unenforced();
     let mut rng = make_rng(0x1A);
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     let destination = [0x1A; 16];
@@ -203,7 +203,7 @@ fn an_aes_128_link_request_is_dropped_without_a_proof() {
 /// and, as for any request it refuses, no protocol violation.
 #[test]
 fn a_reserved_link_mode_request_is_dropped_without_a_proof() {
-    let mut manager = LinkManager::new();
+    let mut manager = LinkManager::unenforced();
     let mut rng = make_rng(0x1B);
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     let destination = [0x1B; 16];
@@ -256,7 +256,7 @@ fn a_reserved_link_mode_request_is_dropped_without_a_proof() {
 
 #[test]
 fn malformed_linkrequest_reports_protocol_violation() {
-    let mut manager = LinkManager::new();
+    let mut manager = LinkManager::unenforced();
     let mut rng = make_rng(0x19);
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     let destination = [0x19; 16];
@@ -297,7 +297,7 @@ fn malformed_linkrequest_reports_protocol_violation() {
 
 #[test]
 fn link_mtu_discovery_can_be_disabled_without_changing_public_create_api() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     mgr.set_link_mtu_discovery(false);
     let mut rng = make_rng(0x18);
     let dest_hash = [0x18; 16];
@@ -320,7 +320,7 @@ fn test_full_handshake_via_manager() {
     let dest_hash = [0xDD; 16];
 
     // Setup responder
-    let mut responder_mgr = LinkManager::new();
+    let mut responder_mgr = LinkManager::unenforced();
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     responder_mgr.register_link_destination(
         dest_hash,
@@ -330,7 +330,7 @@ fn test_full_handshake_via_manager() {
     );
 
     // Setup initiator
-    let mut initiator_mgr = LinkManager::new();
+    let mut initiator_mgr = LinkManager::unenforced();
 
     // Step 1: Initiator creates link (needs dest signing pub key for LRPROOF verification)
     let (link_id, init_actions) = initiator_mgr.create_link(
@@ -433,7 +433,7 @@ fn test_full_handshake_via_manager() {
 fn test_encrypted_data_exchange() {
     let mut rng = OsRng;
     let dest_hash = [0xDD; 16];
-    let mut resp_mgr = LinkManager::new();
+    let mut resp_mgr = LinkManager::unenforced();
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     resp_mgr.register_link_destination(
         dest_hash,
@@ -441,7 +441,7 @@ fn test_encrypted_data_exchange() {
         sig_pub_bytes,
         ResourceStrategy::AcceptNone,
     );
-    let mut init_mgr = LinkManager::new();
+    let mut init_mgr = LinkManager::unenforced();
 
     // Handshake
     let (link_id, init_actions) = init_mgr.create_link(
@@ -490,7 +490,7 @@ fn test_encrypted_data_exchange() {
 fn test_request_response() {
     let mut rng = OsRng;
     let dest_hash = [0xDD; 16];
-    let mut resp_mgr = LinkManager::new();
+    let mut resp_mgr = LinkManager::unenforced();
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     resp_mgr.register_link_destination(
         dest_hash,
@@ -504,7 +504,7 @@ fn test_request_response() {
         Some(b"OK".to_vec())
     });
 
-    let mut init_mgr = LinkManager::new();
+    let mut init_mgr = LinkManager::unenforced();
 
     // Complete handshake
     let (link_id, init_actions) = init_mgr.create_link(
@@ -571,7 +571,7 @@ fn test_request_response() {
 fn requests_on_a_destination_without_requests_go_unanswered() {
     let mut rng = OsRng;
     let dest_hash = [0xDE; 16];
-    let mut resp_mgr = LinkManager::new();
+    let mut resp_mgr = LinkManager::unenforced();
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     resp_mgr.register_link_destination_without_requests(dest_hash, sig_prv, sig_pub_bytes);
     resp_mgr.register_request_handler("/status", None, |_link_id, _path, _data, _remote| {
@@ -579,7 +579,7 @@ fn requests_on_a_destination_without_requests_go_unanswered() {
     });
     resp_mgr.register_management_path(crate::management::path_path_hash());
 
-    let mut init_mgr = LinkManager::new();
+    let mut init_mgr = LinkManager::unenforced();
     let (link_id, init_actions) = init_mgr.create_link(
         &dest_hash,
         &sig_pub_bytes,
@@ -899,7 +899,7 @@ fn packet_response_one_byte_over_size_limit_fails_request() {
 fn test_request_acl_deny_unidentified() {
     let mut rng = OsRng;
     let dest_hash = [0xDD; 16];
-    let mut resp_mgr = LinkManager::new();
+    let mut resp_mgr = LinkManager::unenforced();
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     resp_mgr.register_link_destination(
         dest_hash,
@@ -915,7 +915,7 @@ fn test_request_acl_deny_unidentified() {
         |_link_id, _path, _data, _remote| Some(b"secret".to_vec()),
     );
 
-    let mut init_mgr = LinkManager::new();
+    let mut init_mgr = LinkManager::unenforced();
 
     // Complete handshake (without identification)
     let (link_id, init_actions) = init_mgr.create_link(
@@ -976,7 +976,7 @@ fn test_request_acl_deny_unidentified() {
 fn test_teardown_link() {
     let mut rng = OsRng;
     let dest_hash = [0xDD; 16];
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
 
     let dummy_sig = [0xAA; 32];
     let (link_id, _) = mgr.create_link(&dest_hash, &dummy_sig, 1, constants::MTU as u32, &mut rng);
@@ -1005,7 +1005,7 @@ fn test_teardown_link() {
 #[test]
 fn tick_removes_every_closed_pending_link() {
     let mut rng = OsRng;
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let dummy_sig = [0xAA; 32];
     let mut link_ids = Vec::new();
 
@@ -1162,7 +1162,7 @@ fn responder_stale_timeout_sends_linkclose_that_closes_the_peer() {
 #[test]
 fn establishment_timeout_closes_without_linkclose() {
     let mut rng = OsRng;
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let (link_id, _) =
         mgr.create_link(&[0xDD; 16], &[0xAA; 32], 1, constants::MTU as u32, &mut rng);
 
@@ -1188,7 +1188,7 @@ fn failed_pending_links(actions: &[LinkManagerAction]) -> Vec<[u8; 16]> {
 fn initiated_link_that_never_activates_is_reported_once_on_removal() {
     // Transport.py 842-865: a closed link in `pending_links`.
     let mut rng = OsRng;
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let dest_hash = [0xDE; 16];
     mgr.create_link(&dest_hash, &[0xAA; 32], 1, constants::MTU as u32, &mut rng);
 
@@ -1299,7 +1299,7 @@ fn forged_or_empty_linkclose_does_not_close_an_active_link() {
 fn test_identify_on_link() {
     let mut rng = OsRng;
     let dest_hash = [0xDD; 16];
-    let mut resp_mgr = LinkManager::new();
+    let mut resp_mgr = LinkManager::unenforced();
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     resp_mgr.register_link_destination(
         dest_hash,
@@ -1307,7 +1307,7 @@ fn test_identify_on_link() {
         sig_pub_bytes,
         ResourceStrategy::AcceptNone,
     );
-    let mut init_mgr = LinkManager::new();
+    let mut init_mgr = LinkManager::unenforced();
 
     // Complete handshake
     let (link_id, init_actions) = init_mgr.create_link(
@@ -1379,7 +1379,7 @@ fn test_path_hash_computation() {
 
 #[test]
 fn test_link_count() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = OsRng;
 
     assert_eq!(mgr.link_count(), 0);
@@ -1449,7 +1449,7 @@ fn setup_link_awaiting_rtt_with_mtu(
 ) -> (LinkManager, LinkManager, LinkId, Vec<u8>) {
     let mut rng = OsRng;
     let dest_hash = [0xDD; 16];
-    let mut resp_mgr = LinkManager::new();
+    let mut resp_mgr = LinkManager::unenforced();
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     resp_mgr.register_link_destination(
         dest_hash,
@@ -1458,7 +1458,7 @@ fn setup_link_awaiting_rtt_with_mtu(
         ResourceStrategy::AcceptNone,
     );
     assert!(resp_mgr.set_link_destination_max_request_size(&dest_hash, max_request_size));
-    let mut init_mgr = LinkManager::new();
+    let mut init_mgr = LinkManager::unenforced();
 
     let (link_id, init_actions) =
         init_mgr.create_link(&dest_hash, &sig_pub_bytes, 1, mtu, &mut rng);
@@ -1529,7 +1529,7 @@ fn request_size_limit_updates_existing_responder_links() {
 
 #[test]
 fn setting_request_size_limit_for_unknown_destination_fails() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     assert!(!mgr.set_link_destination_max_request_size(&[0xEE; 16], Some(1)));
 }
 
@@ -1875,7 +1875,7 @@ fn initiator_ignores_a_keepalive_probe() {
 
 #[test]
 fn test_resource_strategy_default() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = OsRng;
     let dummy_sig = [0xAA; 32];
     let (link_id, _) = mgr.create_link(&[0x11; 16], &dummy_sig, 1, constants::MTU as u32, &mut rng);
@@ -1887,7 +1887,7 @@ fn test_resource_strategy_default() {
 
 #[test]
 fn test_set_resource_strategy() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = OsRng;
     let dummy_sig = [0xAA; 32];
     let (link_id, _) = mgr.create_link(&[0x11; 16], &dummy_sig, 1, constants::MTU as u32, &mut rng);
@@ -2404,7 +2404,7 @@ fn a_link_starts_with_its_destinations_receive_mode() {
     let directory = tempfile::tempdir().unwrap();
     let mut rng = OsRng;
     let dest_hash = [0xDD; 16];
-    let mut resp_mgr = LinkManager::new();
+    let mut resp_mgr = LinkManager::unenforced();
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     resp_mgr.register_link_destination(
         dest_hash,
@@ -2421,7 +2421,7 @@ fn a_link_starts_with_its_destinations_receive_mode() {
     ));
     assert!(!resp_mgr
         .set_link_destination_resource_receive_mode(&[0xEE; 16], ResourceReceiveMode::default()));
-    let mut init_mgr = LinkManager::new();
+    let mut init_mgr = LinkManager::unenforced();
     let (link_id, init_actions) = init_mgr.create_link(
         &dest_hash,
         &sig_pub_bytes,
@@ -3320,7 +3320,7 @@ fn large_resource_is_compressed_only_when_compressible() {
 
 #[test]
 fn test_send_resource_on_inactive_link() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = OsRng;
     let dummy_sig = [0xAA; 32];
     let (link_id, _) = mgr.create_link(&[0x11; 16], &dummy_sig, 1, constants::MTU as u32, &mut rng);
@@ -5668,7 +5668,7 @@ fn test_send_management_response_without_session_key_uses_resource_fallback_path
 
 #[test]
 fn test_send_channel_message_on_no_channel() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = OsRng;
     let dummy_sig = [0xAA; 32];
     let (link_id, _) = mgr.create_link(&[0x11; 16], &dummy_sig, 1, constants::MTU as u32, &mut rng);
@@ -5682,7 +5682,7 @@ fn test_send_channel_message_on_no_channel() {
 
 #[test]
 fn test_send_on_link_requires_active() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = OsRng;
     let dummy_sig = [0xAA; 32];
     let (link_id, _) = mgr.create_link(&[0x11; 16], &dummy_sig, 1, constants::MTU as u32, &mut rng);
@@ -5693,7 +5693,7 @@ fn test_send_on_link_requires_active() {
 
 #[test]
 fn test_send_on_link_unknown_link() {
-    let mgr = LinkManager::new();
+    let mgr = LinkManager::unenforced();
     let mut rng = OsRng;
 
     let actions = mgr.send_on_link(&[0xFF; 16], b"test", constants::CONTEXT_NONE, &mut rng);
@@ -6187,7 +6187,7 @@ fn test_process_resource_actions_mapping() {
 
 #[test]
 fn test_link_state_empty() {
-    let mgr = LinkManager::new();
+    let mgr = LinkManager::unenforced();
     let fake_id = [0xAA; 16];
     assert!(mgr.link_state(&fake_id).is_none());
 }
@@ -6780,8 +6780,8 @@ fn memory_split_storage_reserves_the_advertised_size_up_to_the_limit() {
 #[test]
 fn stamped_link_request_completes_the_handshake_with_a_responder() {
     let mut rng = OsRng;
-    let mut initiator = LinkManager::new();
-    let mut responder = LinkManager::new();
+    let mut initiator = LinkManager::unenforced();
+    let mut responder = LinkManager::unenforced();
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     let dest_hash = [0xDE; 16];
     responder.register_link_destination(
@@ -6885,7 +6885,7 @@ fn stamped_link_request_completes_the_handshake_with_a_responder() {
 
 #[test]
 fn create_link_with_keys_none_generates_fresh_unstamped_keys() {
-    let mut mgr = LinkManager::new();
+    let mut mgr = LinkManager::unenforced();
     let mut rng = OsRng;
     let dest_hash = [0xDF; 16];
     let (id_a, actions_a) = mgr.create_link_with_keys(
@@ -6929,7 +6929,7 @@ fn link_request_with_stamp_value(
     let mut rng = OsRng;
     let mut keys = keys;
     for _ in 0..1000 {
-        let mut initiator = LinkManager::new();
+        let mut initiator = LinkManager::unenforced();
         let (_, actions) = initiator.create_link_with_keys(
             dest_hash,
             dest_sig_pub,
@@ -6981,7 +6981,7 @@ fn enforced_link_cost_drops_requests_below_the_destination_cost() {
     let mut rng = OsRng;
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     let dest_hash = [0xE1; 16];
-    let mut responder = LinkManager::new();
+    let mut responder = LinkManager::unenforced();
     responder.register_link_destination(
         dest_hash,
         sig_prv,
@@ -7026,7 +7026,7 @@ fn enforced_link_cost_defaults_to_lr_cost_and_zero_disables() {
     let mut rng = OsRng;
     let (sig_prv, sig_pub_bytes) = make_dest_keys(&mut rng);
     let dest_hash = [0xE2; 16];
-    let mut responder = LinkManager::new();
+    let mut responder = LinkManager::unenforced();
     responder.register_link_destination(
         dest_hash,
         sig_prv,
@@ -7862,10 +7862,10 @@ fn link_packet(link_id: &LinkId, packet_type: u8, context: u8, data: &[u8]) -> V
 fn local_link_traffic_counts_raw_bytes_as_upstream() {
     let mut rng = OsRng;
     let dest_hash = [0xDD; 16];
-    let mut resp = LinkManager::new();
+    let mut resp = LinkManager::unenforced();
     let (sig_prv, sig_pub) = make_dest_keys(&mut rng);
     resp.register_link_destination(dest_hash, sig_prv, sig_pub, ResourceStrategy::AcceptNone);
-    let mut init = LinkManager::new();
+    let mut init = LinkManager::unenforced();
     let len = |raws: &[Vec<u8>]| raws.iter().map(Vec::len).sum::<usize>() as u64;
     let (mut init_rx, mut init_tx, mut resp_rx, mut resp_tx) = (0, 0, 0, 0);
 

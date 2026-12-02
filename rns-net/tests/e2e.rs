@@ -644,10 +644,14 @@ mod issue152;
 /// Stamp settings for nodes of tests that exercise something other than
 /// stamping: upstream 51fa8413 stamps emitted announces and path requests by
 /// default, and grinding a 25-bit stamp in a debug build takes minutes.
+/// Since e2b846b6 stamps are also enforced by default, so these nodes accept
+/// the unstamped traffic their peers send.
 fn unstamped() -> rns_net::config::StampsSection {
     rns_net::config::StampsSection {
         stamp_destinations: false,
         stamp_prs: false,
+        stamps_enforced: false,
+        lr_stamps_enforced: false,
         ..Default::default()
     }
 }
@@ -4956,6 +4960,7 @@ backbone_peer_pool_max_connected = 1
 
     let client = RnsNode::from_config(Some(tmp_dir.path()), Box::new(TransportCallbacks))
         .expect("Failed to start priority pool client from config");
+    unenforce(&client);
 
     let discovered_remote = format!("127.0.0.1:{discovered_port}");
     let member = wait_for_backbone_pool_member(&client, "discovered", &discovered_remote, TIMEOUT)
@@ -5134,6 +5139,7 @@ backbone_peer_pool_max_connected = 1
 
     let client = RnsNode::from_config(Some(tmp_dir.path()), Box::new(TransportCallbacks))
         .expect("Failed to start no-preempt pool client from config");
+    unenforce(&client);
 
     let configured_remote = format!("127.0.0.1:{configured_port}");
     let configured =
@@ -5703,7 +5709,7 @@ fn start_shared_client(
 ) -> RnsNode {
     use rns_net::SharedClientConfig;
 
-    RnsNode::connect_shared(
+    let node = RnsNode::connect_shared(
         SharedClientConfig {
             instance_name: instance_name.into(),
             port: shared_port,
@@ -5713,13 +5719,35 @@ fn start_shared_client(
         },
         callbacks,
     )
-    .expect("Failed to connect shared client")
+    .expect("Failed to connect shared client");
+    // The client accepts the unstamped announces and requests the test
+    // nodes send, which its daemon passes on as they are.
+    unenforce(&node);
+    node
 }
 
+/// As `unstamped()` for a node that did not start from a `NodeConfig`:
+/// stamps are enforced by default since upstream e2b846b6, and as upstream
+/// `[stamps] enforce_stamps = no` cannot turn that off, so the runtime keys
+/// do.
+/// The announce stamp cost of the managed remote and its client.
+const MANAGED_STAMP_COST: u32 = 8;
+
+fn unenforce(node: &RnsNode) {
+    set_runtime_bool(node, "global.stamps_enforced", false);
+    set_runtime_bool(node, "global.lr_stamps_enforced", false);
+}
+
+/// A transport node offering remote management to `allowed_identity`. Its
+/// management announces carry a cheap stamp (`MANAGED_STAMP_COST`) that the
+/// management client, which enforces stamps by default since upstream
+/// e2b846b6, is configured to require: grinding the default 25 in a debug
+/// build takes minutes. `cache_dir` keeps its stamps.
 fn start_managed_transport_client(
     port: u16,
     identity: &Identity,
     allowed_identity: [u8; 16],
+    cache_dir: &std::path::Path,
 ) -> RnsNode {
     let mut management = rns_net::management::ManagementConfig {
         enable_remote_management: true,
@@ -5733,7 +5761,11 @@ fn start_managed_transport_client(
         NodeConfig {
             panic_on_interface_error: false,
             link_proof_verify_threads: Default::default(),
-            stamps: unstamped(),
+            stamps: rns_net::config::StampsSection {
+                stamp_destinations: true,
+                destination_value: rns_core::stamp::StampCost::from_whole(MANAGED_STAMP_COST),
+                ..unstamped()
+            },
             transport_enabled: true,
             static_transport_identity: false,
             local_hops_delta: false,
@@ -5766,7 +5798,7 @@ fn start_managed_transport_client(
             instance_name: "remote-managed".into(),
             shared_instance_port: 0,
             rpc_port: 0,
-            cache_dir: None,
+            cache_dir: Some(cache_dir.to_path_buf()),
             ratchet_store: None,
             ratchet_expiry: std::time::Duration::from_secs(rns_core::constants::RATCHET_EXPIRY),
             management,
@@ -5846,7 +5878,7 @@ fn test_remote_management_status_query_over_shared_instance() {
     fs::write(
         local_config.join("config"),
         format!(
-            "[reticulum]\nshare_instance = true\ninstance_name = {}\nshared_instance_port = {}\ninstance_control_port = 0\n",
+            "[reticulum]\nshare_instance = true\ninstance_name = {}\nshared_instance_port = {}\ninstance_control_port = 0\n\n[stamps]\ndestination_cost = {MANAGED_STAMP_COST}\n",
             instance_name, shared_port
         ),
     )
@@ -5854,8 +5886,13 @@ fn test_remote_management_status_query_over_shared_instance() {
 
     let _local = start_shared_daemon(tcp_port, shared_port, &instance_name);
     let remote_identity = Identity::new(&mut OsRng);
-    let _remote =
-        start_managed_transport_client(tcp_port, &remote_identity, *management_identity.hash());
+    let remote_cache = tempfile::tempdir().unwrap();
+    let _remote = start_managed_transport_client(
+        tcp_port,
+        &remote_identity,
+        *management_identity.hash(),
+        remote_cache.path(),
+    );
 
     let mut client = rns_net::remote_management::RemoteManagementClient::connect(
         Some(local_config.as_path()),
@@ -6431,6 +6468,7 @@ fn issue106_shared_clients_keep_link_alive_and_preserve_burst_data() {
 
     let daemon_a = RnsNode::from_config(Some(config_a.path()), Box::new(TransportCallbacks))
         .expect("issue106 daemon A should start");
+    unenforce(&daemon_a);
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match std::net::TcpStream::connect(("127.0.0.1", transport_port)) {
@@ -6444,6 +6482,7 @@ fn issue106_shared_clients_keep_link_alive_and_preserve_burst_data() {
     }
     let daemon_b = RnsNode::from_config(Some(config_b.path()), Box::new(TransportCallbacks))
         .expect("issue106 daemon B should start");
+    unenforce(&daemon_b);
     std::thread::sleep(SETTLE);
 
     let (alice_tx, alice_rx) = mpsc::channel();
@@ -6679,6 +6718,7 @@ fn local_ratchets_survive_shared_daemon_restart() {
                 discovery: None,
             }],
             ratchet_store: Some(remote_ratchets.clone()),
+            stamps: unstamped(),
             ..Default::default()
         },
         Box::new(TestCallbacks::new(bob_tx)),
@@ -7464,6 +7504,7 @@ fn upstream_autoconnect_connects_detaches_and_restores_bootstrap() {
         fs::write(dir.path().join("config"), config).unwrap();
         let node = RnsNode::from_config(Some(dir.path()), Box::new(TransportCallbacks))
             .unwrap_or_else(|e| panic!("{what} should start: {e}"));
+        unenforce(&node);
         (node, dir)
     };
 

@@ -60,7 +60,7 @@ mod duration_value_tests {
         name: &str,
     ) -> (Driver, Arc<std::sync::Mutex<BackboneClientRuntime>>) {
         let (tx, rx) = crate::event::channel();
-        let mut driver = Driver::new(
+        let mut driver = Driver::unenforced(
             super::super::tests::make_transport_config(false),
             rx,
             tx,

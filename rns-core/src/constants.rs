@@ -101,9 +101,10 @@ pub const fn is_valid_path_request_length(len: usize) -> bool {
 /// Whether incoming announces are checked for stamps.
 pub const STAMPS_ENABLED: bool = true;
 
-/// Whether stamp requirements are enforced. Disabled during the upstream
-/// transition period; unstamped announces are still accepted.
-pub const STAMPS_ENFORCED: bool = false;
+/// Whether stamp requirements are enforced: announces and path requests
+/// whose stamp is missing or below the required cost are dropped. On by
+/// default since upstream e2b846b6 (1.6.2).
+pub const STAMPS_ENFORCED: bool = true;
 
 /// Hard cap on stamp cost.
 pub const STAMP_COST_CAP: u8 = 100;
@@ -154,8 +155,9 @@ pub const STAMP_LRS: bool = true;
 /// `[stamps] always_stamp_lrs`, a8cc6cb2).
 pub const ALWAYS_STAMP_LRS: bool = false;
 
-/// Whether link request stamp requirements are enforced.
-pub const LR_STAMPS_ENFORCED: bool = false;
+/// Whether link request stamp requirements are enforced. On by default
+/// since upstream e2b846b6 (1.6.2).
+pub const LR_STAMPS_ENFORCED: bool = true;
 
 /// Global hard cap on the announced link request cost.
 pub const LINK_COST_CAP: u8 = 40;
@@ -933,11 +935,19 @@ mod tests {
         assert_eq!(HOP_LIMITER, PATHFINDER_M);
         // Since upstream 51fa8413 (1.6.1) announces and path requests this
         // node emits are stamped, and link requests are when the destination
-        // announced a cost (a8cc6cb2 turned STAMP_LRS back on). Enforcement
-        // and stamping requests to destinations without a cost stay opt-in.
-        let opt_in = [STAMPS_ENFORCED, LR_STAMPS_ENFORCED, ALWAYS_STAMP_LRS];
-        let on = [STAMP_DESTINATIONS, STAMP_PRS, STAMP_LRS];
-        assert_eq!((opt_in, on), ([false; 3], [true; 3]));
+        // announced a cost (a8cc6cb2 turned STAMP_LRS back on). e2b846b6
+        // (1.6.2) enforces stamps on announces, path requests and link
+        // requests. Stamping requests to destinations without a cost stays
+        // opt-in.
+        let opt_in = [ALWAYS_STAMP_LRS];
+        let on = [
+            STAMPS_ENFORCED,
+            LR_STAMPS_ENFORCED,
+            STAMP_DESTINATIONS,
+            STAMP_PRS,
+            STAMP_LRS,
+        ];
+        assert_eq!((opt_in, on), ([false; 1], [true; 5]));
     }
 
     #[test]

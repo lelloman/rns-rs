@@ -240,6 +240,13 @@ fn node(
         direct_connect_allowed_identities: Vec::new(),
         direct_connect_reupgrade: Default::default(),
         probe_rate_limit: Default::default(),
+        // The nodes have no stamp store, so they announce unstamped; stamps
+        // are enforced by default since upstream e2b846b6.
+        stamps: rns_net::config::StampsSection {
+            stamps_enforced: false,
+            lr_stamps_enforced: false,
+            ..Default::default()
+        },
         ..Default::default()
     };
     if let Some(policy) = settings.policy {

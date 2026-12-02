@@ -42,7 +42,9 @@ mod local_client_announce_tests {
     use crate::announce::AnnounceData;
     use crate::destination::{destination_hash, name_hash};
     use crate::packet::PacketFlags;
-    use crate::transport::tests::{make_config, make_interface, make_local_client_interface};
+    use crate::transport::tests::{
+        make_config, make_interface, make_local_client_interface, unenforced_engine,
+    };
 
     /// A signed announce, ratcheted or not, sent as `header_type` with
     /// `hops`, for `identity_seed`'s destination.
@@ -132,7 +134,7 @@ mod local_client_announce_tests {
             (2, true, constants::HEADER_1),
             (3, true, constants::HEADER_2),
         ] {
-            let mut engine = TransportEngine::new(make_config(true));
+            let mut engine = unenforced_engine(make_config(true));
             engine.register_interface(make_interface(1, constants::MODE_FULL));
             engine.register_interface(make_local_client_interface(2));
             let announce = announce(seed, ratchet, header_type, 2);

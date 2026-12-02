@@ -31,6 +31,19 @@ pub(super) fn make_config(transport_enabled: bool) -> TransportConfig {
     }
 }
 
+/// An engine that accepts unstamped announces, path requests and link
+/// requests. Stamps are enforced by default since upstream e2b846b6; most
+/// engine tests feed unstamped traffic and are about something else, while
+/// enforcement has tests of its own on [`TransportEngine::new`].
+pub(super) fn unenforced_engine(config: TransportConfig) -> TransportEngine {
+    let mut engine = TransportEngine::new(config);
+    engine.set_stamp_requirements(StampRequirements {
+        enforced: false,
+        ..StampRequirements::default()
+    });
+    engine
+}
+
 pub(super) fn make_interface(id: u64, mode: u8) -> InterfaceInfo {
     InterfaceInfo {
         stamp_costs: Default::default(),
@@ -121,7 +134,7 @@ pub(super) fn make_random_blob(timebase: u64) -> [u8; 10] {
 
 #[test]
 fn test_empty_engine() {
-    let engine = TransportEngine::new(make_config(false));
+    let engine = unenforced_engine(make_config(false));
     assert!(!engine.has_path(&[0; 16]));
     assert!(engine.hops_to(&[0; 16]).is_none());
     assert!(engine.next_hop(&[0; 16]).is_none());
@@ -129,7 +142,7 @@ fn test_empty_engine() {
 
 #[test]
 fn test_register_deregister_interface() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     assert!(engine.interfaces.contains_key(&InterfaceId(1)));
 
@@ -139,7 +152,7 @@ fn test_register_deregister_interface() {
 
 #[test]
 fn test_deregister_interface_removes_announce_queue_state() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let _ = engine.announces.queues.gate_announce(
@@ -177,7 +190,7 @@ fn test_deregister_interface_removes_announce_queue_state() {
 #[test]
 fn test_deregister_interface_drops_its_held_announces() {
     use crate::transport::ingress_control::HeldAnnounce;
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let held = |iface: u64| HeldAnnounce {
@@ -203,7 +216,7 @@ fn test_deregister_interface_drops_its_held_announces() {
 
 #[test]
 fn test_deregister_interface_removes_transport_state() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -276,7 +289,7 @@ fn test_deregister_interface_removes_transport_state() {
 
 #[test]
 fn test_deregister_interface_preserves_other_announce_queues() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -332,7 +345,7 @@ fn test_deregister_interface_preserves_other_announce_queues() {
 
 #[test]
 fn test_register_deregister_destination() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let dest = [0x11; 16];
     engine.register_destination(dest, constants::DESTINATION_SINGLE);
     assert!(engine.local_destinations.contains_key(&dest));
@@ -343,7 +356,7 @@ fn test_register_deregister_destination() {
 
 #[test]
 fn test_path_state() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let dest = [0x22; 16];
 
     assert!(!engine.path_is_unresponsive(&dest));
@@ -364,7 +377,7 @@ fn test_announce_clears_stale_path_state_for_unknown_destination() {
     use crate::announce::AnnounceData;
     use crate::destination::{destination_hash, name_hash};
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0x61; 32]));
@@ -429,7 +442,7 @@ fn test_duplicate_announce_from_second_interface_uses_existing_path() {
     use crate::announce::AnnounceData;
     use crate::destination::{destination_hash, name_hash};
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -597,7 +610,7 @@ fn retransmitted_on(engine: &mut TransportEngine, now: f64) -> Vec<u64> {
 }
 
 fn dedup_engine(shared_medium_iface: Option<u64>) -> TransportEngine {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     for id in 1..=3 {
         let mut info = make_interface(id, constants::MODE_FULL);
         info.shared_medium = shared_medium_iface == Some(id);
@@ -651,7 +664,7 @@ fn a_newer_announce_replacing_the_waiting_one_starts_without_blocked_interfaces(
 
 #[test]
 fn test_boundary_exempts_unresponsive() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_BOUNDARY));
     let dest = [0xB1; 16];
 
@@ -662,7 +675,7 @@ fn test_boundary_exempts_unresponsive() {
 
 #[test]
 fn test_non_boundary_marks_unresponsive() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let dest = [0xB2; 16];
 
@@ -673,7 +686,7 @@ fn test_non_boundary_marks_unresponsive() {
 
 #[test]
 fn test_expire_path() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let dest = [0x33; 16];
 
     engine.paths.table.insert(
@@ -703,7 +716,7 @@ fn test_expire_path() {
 
 #[test]
 fn test_link_table_operations() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let link_id = [0x44; 16];
 
     engine.register_link(
@@ -734,7 +747,7 @@ fn test_link_table_operations() {
 
 #[test]
 fn test_lrproof_routes_from_originating_side_via_link_table() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -812,7 +825,7 @@ fn test_lrproof_routes_from_originating_side_via_link_table() {
 fn lrproof_rebalance_fixture() -> (TransportEngine, [u8; 16], [u8; 16], [u8; 32], Vec<u8>) {
     use rns_crypto::ed25519::Ed25519PrivateKey;
 
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let link_id = [0x44; 16];
@@ -1170,7 +1183,7 @@ fn lrproof_hop_mismatch_diagnostic_does_not_confuse_hops_with_interface_ids() {
 
 #[test]
 fn test_packet_filter_drops_plain_announce() {
-    let engine = TransportEngine::new(make_config(false));
+    let engine = unenforced_engine(make_config(false));
     let flags = PacketFlags {
         header_type: constants::HEADER_1,
         context_flag: constants::FLAG_UNSET,
@@ -1185,7 +1198,7 @@ fn test_packet_filter_drops_plain_announce() {
 
 #[test]
 fn test_packet_filter_allows_keepalive() {
-    let engine = TransportEngine::new(make_config(false));
+    let engine = unenforced_engine(make_config(false));
     let flags = PacketFlags {
         header_type: constants::HEADER_1,
         context_flag: constants::FLAG_UNSET,
@@ -1207,7 +1220,7 @@ fn test_packet_filter_allows_keepalive() {
 
 #[test]
 fn test_packet_filter_drops_high_hop_plain() {
-    let engine = TransportEngine::new(make_config(false));
+    let engine = unenforced_engine(make_config(false));
     let flags = PacketFlags {
         header_type: constants::HEADER_1,
         context_flag: constants::FLAG_UNSET,
@@ -1223,7 +1236,7 @@ fn test_packet_filter_drops_high_hop_plain() {
 
 #[test]
 fn test_packet_filter_allows_duplicate_single_announce() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let flags = PacketFlags {
         header_type: constants::HEADER_1,
         context_flag: constants::FLAG_UNSET,
@@ -1250,7 +1263,7 @@ fn test_packet_filter_allows_duplicate_single_announce() {
 
 #[test]
 fn test_packet_filter_fifo_eviction_allows_oldest_hash_again() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.packet_hashlist = PacketHashlist::new(2);
 
     let make_packet = |seed: u8| {
@@ -1289,7 +1302,7 @@ fn test_packet_filter_fifo_eviction_allows_oldest_hash_again() {
 
 #[test]
 fn test_packet_filter_duplicate_does_not_refresh_recency() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.packet_hashlist = PacketHashlist::new(2);
 
     let make_packet = |seed: u8| {
@@ -1327,7 +1340,7 @@ fn test_packet_filter_duplicate_does_not_refresh_recency() {
 
 #[test]
 fn test_tick_retransmits_announce() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let dest = [0x55; 16];
@@ -1370,7 +1383,7 @@ fn test_tick_retransmits_announce() {
 
 #[test]
 fn test_gate_retransmit_actions_expands_broadcast_to_matching_interfaces() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     engine.register_interface(make_interface(3, constants::MODE_ACCESS_POINT));
@@ -1407,7 +1420,7 @@ fn test_tick_short_announce_ttl_allows_only_unexpired_retransmits() {
     for (now, should_relay) in [(100.025, true), (100.075, false)] {
         let mut config = make_config(true);
         config.announce_table_ttl_secs = 0.05;
-        let mut engine = TransportEngine::new(config);
+        let mut engine = unenforced_engine(config);
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         let dest = [0x63; 16];
         engine.register_destination(dest, constants::DESTINATION_SINGLE);
@@ -1429,7 +1442,7 @@ fn test_tick_short_announce_ttl_allows_only_unexpired_retransmits() {
 fn test_tick_culls_expired_announce_entries() {
     let mut config = make_config(true);
     config.announce_table_ttl_secs = 10.0;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
 
     let dest1 = [0x61; 16];
     let dest2 = [0x62; 16];
@@ -1450,7 +1463,7 @@ fn test_announce_retention_cap_evicts_oldest_and_prefers_held_on_tie() {
     config.announce_table_max_bytes = TransportEngine::announce_entry_size_bytes(&sample_entry) * 2
         + TransportEngine::announce_entry_size_bytes(&sample_entry) / 2;
     let max_bytes = config.announce_table_max_bytes;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
 
     let held_dest = [0x71; 16];
     let active_dest = [0x72; 16];
@@ -1482,7 +1495,7 @@ fn test_announce_retention_cap_evicts_oldest_and_prefers_held_on_tie() {
 fn test_oversized_announce_entry_is_not_retained() {
     let mut config = make_config(true);
     config.announce_table_max_bytes = 200;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     let dest = [0x81; 16];
 
     assert!(!engine.insert_announce_entry(dest, make_announce_entry(dest, 100.0, 256), 100.0));
@@ -1492,7 +1505,7 @@ fn test_oversized_announce_entry_is_not_retained() {
 
 #[test]
 fn test_void_queues_clears_shutdown_transients() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let active_dest = [0x91; 16];
@@ -1555,7 +1568,7 @@ fn test_void_queues_clears_shutdown_transients() {
 
 #[test]
 fn test_blackhole_identity() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let hash = [0xAA; 16];
     let now = 1000.0;
 
@@ -1572,7 +1585,7 @@ fn test_blackhole_identity() {
 
 #[test]
 fn test_blackhole_with_duration() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let hash = [0xBB; 16];
     let now = 1000.0;
 
@@ -1584,7 +1597,7 @@ fn test_blackhole_with_duration() {
 
 #[test]
 fn test_cull_blackholed() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let hash1 = [0xCC; 16];
     let hash2 = [0xDD; 16];
     let now = 1000.0;
@@ -1603,7 +1616,7 @@ fn test_blackhole_blocks_announce() {
     use crate::announce::AnnounceData;
     use crate::destination::{destination_hash, name_hash};
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0x55; 32]));
@@ -1664,7 +1677,7 @@ fn test_async_announce_retransmit_cleanup_happens_before_queueing() {
     use crate::destination::{destination_hash, name_hash};
     use crate::transport::announce_verify_queue::AnnounceVerifyQueue;
 
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0x31; 32]));
@@ -1740,7 +1753,7 @@ fn test_async_announce_completion_inserts_sig_cache_and_prevents_requeue() {
     use crate::destination::{destination_hash, name_hash};
     use crate::transport::announce_verify_queue::AnnounceVerifyQueue;
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0x52; 32]));
@@ -1829,7 +1842,7 @@ fn local_client_path_response_waits_behind_its_queued_announce() {
     use crate::destination::{destination_hash, name_hash};
     use crate::transport::announce_verify_queue::AnnounceVerifyQueue;
 
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_local_client_interface(2));
 
@@ -2030,7 +2043,7 @@ fn announce_signature_cache_hit_yields_same_validated_announce() {
     let (packet, announce) = signed_announce_packet(0x62, Some(b"payload"));
     let dest = packet.destination_hash;
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let actions = feed_announce(&mut engine, &packet, 1000.0);
     let verified = announce_received(&actions).expect("valid announce is accepted");
@@ -2047,7 +2060,7 @@ fn announce_signature_cache_hit_yields_same_validated_announce() {
     assert!(cached.validate(&dest).is_err());
     let cached_packet = announce_packet_from_data(&dest, &raw_announce_data(&cached));
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.announces.sig_cache.insert(
         TransportEngine::announce_sig_cache_key(&dest, &cached),
@@ -2070,7 +2083,7 @@ fn announce_signature_cache_hit_still_checks_destination_binding() {
     other_dest[0] ^= 0x01;
     let other_packet = announce_packet_from_data(&other_dest, &raw_announce_data(&announce));
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.announces.sig_cache.insert(
         TransportEngine::announce_sig_cache_key(&other_dest, &announce),
@@ -2088,7 +2101,7 @@ fn announce_with_cached_signature_but_different_fields_is_verified_again() {
     let (packet, announce) = signed_announce_packet(0x64, Some(b"original"));
     let dest = packet.destination_hash;
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let actions = feed_announce(&mut engine, &packet, 1000.0);
     assert!(announce_received(&actions).is_some());
@@ -2130,7 +2143,7 @@ fn announce_with_cached_signature_but_different_fields_is_verified_again() {
 fn announce_signature_cache_stays_bounded() {
     let mut config = make_config(false);
     config.announce_sig_cache_max_entries = 2;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let mut keys = Vec::new();
@@ -2152,7 +2165,7 @@ fn announce_signature_cache_stays_bounded() {
 
 #[test]
 fn test_tick_culls_expired_path() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let dest = [0x66; 16];
@@ -2224,7 +2237,7 @@ pub(super) fn make_local_client_interface(id: u64) -> InterfaceInfo {
 
 #[test]
 fn test_has_local_clients() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     assert!(!engine.has_local_clients());
 
     engine.register_interface(make_interface(1, constants::MODE_FULL));
@@ -2241,7 +2254,7 @@ fn test_has_local_clients() {
 fn test_local_client_hop_decrement() {
     // Packets from local clients should have their hops decremented
     // to cancel the standard +1 (net zero change)
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -2283,7 +2296,7 @@ fn test_local_client_hop_decrement() {
 
 #[test]
 fn lrrtt_local_delivery_preserves_post_ingress_hops() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let link_id = [0x4c; 16];
     engine.register_destination(link_id, constants::DESTINATION_LINK);
@@ -2323,7 +2336,7 @@ fn lrrtt_local_delivery_preserves_post_ingress_hops() {
 
 #[test]
 fn test_prepare_inbound_packet_keeps_wire_bytes() {
-    let engine = TransportEngine::new(make_config(false));
+    let engine = unenforced_engine(make_config(false));
     let dest = [0xAB; 16];
     let flags = PacketFlags {
         header_type: constants::HEADER_1,
@@ -2381,7 +2394,7 @@ fn test_prepare_inbound_packet_keeps_wire_bytes() {
 
 #[test]
 fn test_deliver_local_preserves_original_raw_and_metadata() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let dest = [0xAC; 16];
@@ -2432,7 +2445,7 @@ fn test_deliver_local_preserves_original_raw_and_metadata() {
 
 #[test]
 fn local_lrproof_delivery_carries_post_ingress_hops() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let link_id = [0x4C; 16];
     let packet = RawPacket::pack(
@@ -2474,7 +2487,7 @@ fn local_lrproof_delivery_carries_post_ingress_hops() {
 #[test]
 fn test_plain_broadcast_from_local_client() {
     // PLAIN broadcast from local client should forward to external interfaces
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -2518,7 +2531,7 @@ fn test_plain_broadcast_from_local_client() {
 #[test]
 fn test_plain_broadcast_from_external() {
     // PLAIN broadcast from external should forward to local clients
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -2559,7 +2572,7 @@ fn test_plain_broadcast_from_external() {
 #[test]
 fn test_no_plain_broadcast_bridging_without_local_clients() {
     // Without local clients, no bridging should happen
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -2599,7 +2612,7 @@ fn test_announce_forwarded_to_local_clients() {
     use crate::announce::AnnounceData;
     use crate::destination::{destination_hash, name_hash};
 
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_local_client_interface(2));
 
@@ -2669,7 +2682,7 @@ fn test_no_announce_forward_without_local_clients() {
     use crate::announce::AnnounceData;
     use crate::destination::{destination_hash, name_hash};
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0x88; 32]));
@@ -2723,7 +2736,7 @@ fn test_local_client_exclude_from_forward() {
     use crate::announce::AnnounceData;
     use crate::destination::{destination_hash, name_hash};
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_local_client_interface(2));
 
@@ -2821,7 +2834,7 @@ pub(super) fn make_tunnel_interface(id: u64) -> InterfaceInfo {
 
 #[test]
 fn test_handle_tunnel_new() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_tunnel_interface(1));
 
     let tunnel_id = [0xAA; 32];
@@ -2844,7 +2857,7 @@ fn test_handle_tunnel_new() {
 /// destination's path was last used, in the path table and in the tunnel.
 #[test]
 fn updated_path_keeps_its_use_time_in_the_table_and_the_tunnel() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let mut iface = make_tunnel_interface(1);
     let tunnel_id = [0xBB; 32];
     iface.tunnel_id = Some(tunnel_id);
@@ -2879,7 +2892,7 @@ fn test_announce_stores_tunnel_path() {
     use crate::announce::AnnounceData;
     use crate::destination::{destination_hash, name_hash};
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let mut iface = make_tunnel_interface(1);
     let tunnel_id = [0xBB; 32];
     iface.tunnel_id = Some(tunnel_id);
@@ -2939,7 +2952,7 @@ fn test_announce_stores_tunnel_path() {
 
 #[test]
 fn test_tunnel_reattach_restores_paths() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_tunnel_interface(1));
 
     let tunnel_id = [0xCC; 32];
@@ -2989,7 +3002,7 @@ fn test_tunnel_reattach_restores_paths() {
 
 #[test]
 fn test_active_packet_hashes_include_detached_tunnel_paths() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_tunnel_interface(1));
 
     let tunnel_id = [0xCA; 32];
@@ -3021,7 +3034,7 @@ fn test_active_packet_hashes_include_detached_tunnel_paths() {
 
 #[test]
 fn test_tunnel_reattach_does_not_overwrite_newer_path() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_tunnel_interface(1));
 
     let tunnel_id = [0xCD; 32];
@@ -3078,7 +3091,7 @@ fn test_tunnel_reattach_does_not_overwrite_newer_path() {
 
 #[test]
 fn test_void_tunnel_interface() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_tunnel_interface(1));
 
     let tunnel_id = [0xDD; 32];
@@ -3102,7 +3115,7 @@ fn test_void_tunnel_interface() {
 
 #[test]
 fn test_tick_culls_tunnels() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_tunnel_interface(1));
 
     let tunnel_id = [0xEE; 32];
@@ -3122,7 +3135,7 @@ fn test_tick_culls_tunnels() {
 
 #[test]
 fn test_synthesize_tunnel() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_tunnel_interface(1));
 
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0xFF; 32]));
@@ -3167,7 +3180,7 @@ fn synthesized_interface_hash(actions: &[TransportAction]) -> [u8; 32] {
 
 #[test]
 fn tunnel_synthesis_uses_hash_cached_at_interface_registration() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut interface = make_tunnel_interface(1);
     interface.name = String::from("registered-name");
     engine.register_interface(interface);
@@ -3194,7 +3207,7 @@ fn tunnel_synthesis_uses_hash_cached_at_interface_registration() {
 
 #[test]
 fn replacing_interface_id_refreshes_cached_tunnel_hash() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut first = make_tunnel_interface(1);
     first.name = String::from("first-name");
     engine.register_interface(first);
@@ -3223,7 +3236,7 @@ fn replacing_interface_id_refreshes_cached_tunnel_hash() {
 
 #[test]
 fn test_synthesize_tunnel_missing_interface_is_dropped() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
 
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0xFF; 32]));
     let mut rng = rns_crypto::FixedRng::new(&[0x11; 32]);
@@ -3235,7 +3248,7 @@ fn test_synthesize_tunnel_missing_interface_is_dropped() {
 
 #[test]
 fn test_synthesize_tunnel_public_only_identity_is_dropped() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_tunnel_interface(1));
 
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0xFF; 32]));
@@ -3295,7 +3308,7 @@ fn assert_recursive_path_request_packet(raw: &[u8], dest: &[u8; 16], tag: &[u8])
 
 #[test]
 fn test_path_request_forwarded_on_ap() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -3333,7 +3346,7 @@ fn make_stamped_path_request_data(
 
 #[test]
 fn stamped_path_request_is_forwarded_without_treating_extension_as_tag() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -3366,7 +3379,7 @@ fn a_shared_instance_client_puts_its_transport_id_in_its_path_requests() {
     // enforcing instance reads its stamp.
     let mut config = make_config(false);
     config.identity_hash = None;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     let dest = [0xDB; 16];
     let tag = [0x0B; 16];
     let mut ext = [0u8; constants::PR_EXT_PAYLOAD_LENGTH];
@@ -3398,7 +3411,7 @@ fn path_requests_of_invalid_length_are_dropped() {
     let tag = [0x0B; 16];
     let request = make_transport_path_request_data(&dest, &[0x99; 16], &tag);
     for len in [17, 31, 33, 47, 49, 63] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
         engine.register_interface(make_interface(2, constants::MODE_FULL));
         let mut data = request.clone();
@@ -3415,7 +3428,7 @@ fn path_requests_of_invalid_length_are_dropped() {
         constants::PATH_REQUEST_LEGACY_LENGTH,
         constants::PATH_REQUEST_LENGTH,
     ] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
         engine.register_interface(make_interface(2, constants::MODE_FULL));
         let data = if len == constants::PATH_REQUEST_LEGACY_LENGTH {
@@ -3436,7 +3449,7 @@ fn path_requests_of_invalid_length_are_dropped() {
 #[test]
 fn path_request_longer_than_stamped_length_is_dropped() {
     // Transport.inbound: "Excessive path request size".
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -3451,7 +3464,7 @@ fn path_request_longer_than_stamped_length_is_dropped() {
 
 #[test]
 fn test_recursive_path_request_rebuilds_transport_payload() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.set_stamp_prs(false);
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
@@ -3476,7 +3489,7 @@ fn test_recursive_path_request_rebuilds_transport_payload() {
 
 #[test]
 fn test_path_request_forwarded_on_internal() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.set_stamp_prs(false);
     engine.register_interface(make_interface(1, constants::MODE_INTERNAL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
@@ -3500,7 +3513,7 @@ fn test_path_request_forwarded_on_internal() {
 
 #[test]
 fn boundary_path_request_searches_only_boundary_and_gateway_interfaces() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.set_stamp_prs(false);
     engine.register_interface(make_interface(1, constants::MODE_BOUNDARY));
     engine.register_interface(make_interface(2, constants::MODE_BOUNDARY));
@@ -3531,7 +3544,7 @@ fn boundary_path_request_searches_only_boundary_and_gateway_interfaces() {
 
 #[test]
 fn recursive_prs_on_boundary_keeps_unfiltered_egress_behavior() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.set_stamp_prs(false);
     let mut ingress = make_interface(1, constants::MODE_BOUNDARY);
     ingress.recursive_prs = true;
@@ -3557,7 +3570,7 @@ fn recursive_prs_on_boundary_keeps_unfiltered_egress_behavior() {
 
 #[test]
 fn test_path_request_not_forwarded_on_full() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -3596,7 +3609,7 @@ fn expect_local_path_response(
 #[test]
 fn path_request_for_local_destination_requests_path_response() {
     for transport_enabled in [true, false] {
-        let mut engine = TransportEngine::new(make_config(transport_enabled));
+        let mut engine = unenforced_engine(make_config(transport_enabled));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         engine.register_interface(make_interface(2, constants::MODE_ACCESS_POINT));
         let dest = [0xE1; 16];
@@ -3634,7 +3647,7 @@ fn path_request_for_local_destination_requests_path_response() {
 
 #[test]
 fn path_request_for_non_local_destination_does_not_request_path_response() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_ACCESS_POINT));
     engine.register_destination([0xE1; 16], constants::DESTINATION_SINGLE);
@@ -3654,7 +3667,7 @@ fn path_request_for_non_local_destination_does_not_request_path_response() {
 #[test]
 fn attached_announce_bypasses_interface_mode_filters() {
     // Transport.py:1445-1459: mode filters only apply to unattached announces.
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let dest = [0xE4; 16];
@@ -3697,7 +3710,7 @@ fn attached_announce_bypasses_interface_mode_filters() {
 
 #[test]
 fn test_path_request_forwarded_on_full_with_recursive_prs() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.set_stamp_prs(false);
     let mut ingress = make_interface(1, constants::MODE_FULL);
     ingress.recursive_prs = true;
@@ -3723,7 +3736,7 @@ fn test_path_request_forwarded_on_full_with_recursive_prs() {
 
 #[test]
 fn test_recursive_prs_still_obeys_ingress_control() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut ingress = make_interface(1, constants::MODE_FULL);
     ingress.recursive_prs = true;
     let ingress_config = crate::transport::types::IngressControlConfig::enabled();
@@ -3745,7 +3758,7 @@ fn test_recursive_prs_still_obeys_ingress_control() {
 
 #[test]
 fn test_queued_ingress_limited_path_request_cannot_escape_after_burst_clears() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut ingress = make_interface(1, constants::MODE_FULL);
     ingress.recursive_prs = true;
     ingress.ingress_control = crate::transport::types::IngressControlConfig::enabled();
@@ -3767,7 +3780,7 @@ fn test_queued_ingress_limited_path_request_cannot_escape_after_burst_clears() {
 
 #[test]
 fn test_duplicate_discovery_path_request_is_suppressed() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -3792,7 +3805,7 @@ fn test_duplicate_discovery_path_request_is_suppressed() {
 
 #[test]
 fn discovery_path_request_timeout_covers_slowest_interface_round_trip() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut ingress = make_interface(1, constants::MODE_ACCESS_POINT);
     ingress.bitrate = Some(4_000);
     let mut slow_egress = make_interface(2, constants::MODE_FULL);
@@ -3875,7 +3888,7 @@ fn discovery_path_request_timeout_defaults_and_clamps_safely() {
 
 #[test]
 fn discovery_path_request_without_bitrate_uses_fixed_deadline() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -3895,7 +3908,7 @@ fn discovery_path_request_without_bitrate_uses_fixed_deadline() {
 
 #[test]
 fn path_request_gate_registers_early_without_refresh_and_expires_at_45_seconds() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let destination = [0xd2; 16];
 
     let first = make_path_request_data(&destination, &[0x12; 16]);
@@ -3927,7 +3940,7 @@ fn path_request_gate_registers_early_without_refresh_and_expires_at_45_seconds()
 
 #[test]
 fn same_destination_path_requests_share_one_search_and_batch_requesters() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     let mut second_requester = make_interface(2, constants::MODE_ACCESS_POINT);
     second_requester.out_capable = false;
@@ -3976,7 +3989,7 @@ fn same_destination_path_requests_share_one_search_and_batch_requesters() {
 
 #[test]
 fn test_path_request_ingress_burst_suppresses_recursive_discovery() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut ingress = make_interface(1, constants::MODE_ACCESS_POINT);
     ingress.ingress_control.enabled = true;
     ingress.ip_freq = constants::IC_PR_BURST_FREQ + 1.0;
@@ -3995,7 +4008,7 @@ fn test_path_request_ingress_burst_suppresses_recursive_discovery() {
 
 #[test]
 fn test_path_request_egress_limit_skips_only_limited_interface() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
 
     let mut limited = make_interface(2, constants::MODE_FULL);
@@ -4028,7 +4041,7 @@ fn test_path_request_egress_limit_skips_only_limited_interface() {
 
 #[test]
 fn test_recursive_path_request_skips_interface_with_queued_announces() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     let mut blocked = make_interface(2, constants::MODE_FULL);
     blocked.bitrate = Some(1_000);
@@ -4075,7 +4088,7 @@ fn test_recursive_path_request_skips_interface_with_queued_announces() {
 
 #[test]
 fn test_recursive_path_request_skips_interface_with_active_announce_cap() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     let mut blocked = make_interface(2, constants::MODE_FULL);
     blocked.bitrate = Some(1_000);
@@ -4104,7 +4117,7 @@ fn test_recursive_path_request_skips_interface_with_active_announce_cap() {
 
 #[test]
 fn test_recursive_path_request_reserves_announce_cap_on_sent_interface() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     let mut egress = make_interface(2, constants::MODE_FULL);
     egress.bitrate = Some(1_000);
@@ -4132,7 +4145,7 @@ fn test_recursive_path_request_reserves_announce_cap_on_sent_interface() {
 fn test_discovery_pr_tags_fifo_eviction() {
     let mut config = make_config(true);
     config.max_discovery_pr_tags = 2;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
 
     let dest1 = [0xA1; 16];
     let dest2 = [0xA2; 16];
@@ -4191,7 +4204,7 @@ fn test_discovery_pr_tags_fifo_eviction() {
 fn test_path_destination_cap_evicts_oldest_and_clears_state() {
     let mut config = make_config(false);
     config.max_path_destinations = 2;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let dest1 = [0xB1; 16];
@@ -4232,7 +4245,7 @@ fn test_existing_path_destination_update_does_not_trigger_cap_eviction() {
     let mut config = make_config(false);
     config.max_path_destinations = 2;
     config.max_paths_per_destination = 2;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     let dest1 = [0xC1; 16];
@@ -4270,7 +4283,7 @@ fn numbered_dest(i: u32) -> [u8; 16] {
 fn new_path_destinations_below_cap_are_kept_until_periodic_cull() {
     let mut config = make_config(true);
     config.max_path_destinations = crate::transport::types::DEFAULT_MAX_PATH_DESTINATIONS;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     // More never-used paths than the unused pool target, but below the cap:
@@ -4308,7 +4321,7 @@ fn path_destination_cap_does_not_trim_never_used_pool() {
     let cap = 4096usize;
     let mut config = make_config(true);
     config.max_path_destinations = cap;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     assert!(cap > constants::PATH_POOL_UNUSED_MAX);
 
@@ -4345,7 +4358,7 @@ fn insert_unused_paths(engine: &mut TransportEngine, from: u32, count: u32, now:
 
 #[test]
 fn periodic_cull_trims_never_used_pool_only_when_check_is_due() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let mut rng = rns_crypto::FixedRng::new(&[0x42; 32]);
     let pool_max = constants::PATH_POOL_UNUSED_MAX;
@@ -4387,7 +4400,7 @@ fn path_destination_cap_holds_under_flood_of_used_paths() {
     let cap = 256usize;
     let mut config = make_config(true);
     config.max_path_destinations = cap;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     // Used paths survive the cull, so every insert at the cap must evict.
@@ -4418,7 +4431,7 @@ fn path_destination_cap_holds_under_flood_of_used_paths() {
 
 #[test]
 fn outbound_rejects_packets_at_pathfinder_hop_limit() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let flags = PacketFlags {
         header_type: constants::HEADER_1,
         context_flag: constants::FLAG_UNSET,
@@ -4458,7 +4471,7 @@ fn outbound_rejects_packets_at_pathfinder_hop_limit() {
 
 #[test]
 fn test_redirect_path_replaces_stale_transport_next_hop() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let original_interface = InterfaceId(1);
     let direct_interface = InterfaceId(2);
     engine.register_interface(make_interface(original_interface.0, constants::MODE_FULL));
@@ -4516,7 +4529,7 @@ fn test_redirect_path_replaces_stale_transport_next_hop() {
 
 #[test]
 fn test_redirect_path_creates_direct_next_hop() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let link_id = [0xD2; 16];
     let direct_interface = InterfaceId(7);
 
@@ -4530,7 +4543,7 @@ fn test_redirect_path_creates_direct_next_hop() {
 
 #[test]
 fn test_roaming_loop_prevention() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ROAMING));
 
     let dest = [0xD3; 16];
@@ -4579,7 +4592,7 @@ fn make_announce_raw(dest_hash: &[u8; 16], payload: &[u8]) -> Vec<u8> {
 
 #[test]
 fn learned_path_is_answered_while_request_gate_timestamp_remains() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -4627,7 +4640,7 @@ fn learned_path_is_answered_while_request_gate_timestamp_remains() {
 
 #[test]
 fn test_path_request_discovers_when_known_path_has_no_announce_raw() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.set_stamp_prs(false);
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
@@ -4670,7 +4683,7 @@ fn test_path_request_discovers_when_known_path_has_no_announce_raw() {
 
 #[test]
 fn test_discovery_request_consumed_on_announce() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
 
     let dest = [0xD4; 16];
@@ -4696,7 +4709,7 @@ fn test_discovery_request_consumed_on_announce() {
 
 #[test]
 fn test_pending_path_request_announce_bypasses_ingress_control() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.ingress_control = crate::transport::types::IngressControlConfig::enabled();
     inbound.ia_freq = 10_000.0;
@@ -4801,7 +4814,7 @@ fn build_announce_for_issue4(dest_hash: &[u8; 16], name_hash: &[u8; 10]) -> Vec<
 
 #[test]
 fn test_ingress_held_announce_preserves_rx_metadata_on_release() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.ingress_control = crate::transport::types::IngressControlConfig::enabled();
     inbound.ia_freq = constants::IC_BURST_FREQ + 1.0;
@@ -4862,7 +4875,7 @@ fn test_issue4_local_client_single_data_to_1hop_rewrites_on_outbound() {
     // interface and must inject transport headers on outbound when the
     // destination is exactly 1 hop away behind the daemon.
 
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_local_client_interface(1));
 
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0x99; 32]));
@@ -4928,7 +4941,7 @@ fn test_local_client_forward_to_external_applies_local_hops_delta() {
     let daemon_id = [0x42; 16];
     let mut config = make_config(true);
     config.local_hops_delta = 5;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -4978,7 +4991,7 @@ fn test_local_client_forward_to_external_applies_local_hops_delta() {
 #[test]
 fn forwarding_a_packet_marks_its_path_used() {
     let transport_id = [0x42; 16];
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let dest_hash = [0xB9; 16];
@@ -5042,7 +5055,7 @@ fn relayed_link_traffic_marks_the_destination_path_used() {
 
 #[test]
 fn transported_link_proof_timeout_uses_outbound_interface_bitrate() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.bitrate = Some(4_000);
     let mut outbound = make_interface(2, constants::MODE_FULL);
@@ -5124,7 +5137,7 @@ fn extra_link_proof_timeout_requires_positive_interface_bitrate() {
 fn test_local_client_link_routing_to_external_applies_local_hops_delta() {
     let mut config = make_config(true);
     config.local_hops_delta = 5;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -5181,7 +5194,7 @@ fn test_local_client_link_routing_to_external_applies_local_hops_delta() {
 fn test_instance_local_link_routing_preserves_hops() {
     let mut config = make_config(true);
     config.local_hops_delta = 5;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_local_client_interface(2));
 
@@ -5238,7 +5251,7 @@ fn test_instance_local_link_routing_preserves_hops() {
 fn test_local_client_proof_to_external_applies_local_hops_delta() {
     let mut config = make_config(true);
     config.local_hops_delta = 5;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -5288,7 +5301,7 @@ fn test_local_client_proof_to_external_applies_local_hops_delta() {
 fn test_proof_for_local_client_preserves_hops() {
     let mut config = make_config(true);
     config.local_hops_delta = 5;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_local_client_interface(2));
 
@@ -5337,7 +5350,7 @@ fn test_proof_for_local_client_preserves_hops() {
 #[test]
 fn test_issue4_external_data_to_shared_client_strips_transport_header() {
     let daemon_id = [0x42; 16];
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_local_client_interface(2));
 
@@ -5399,7 +5412,7 @@ fn test_issue4_external_data_to_1hop_via_transport_works() {
     // it's only the 1-hop shared-client case that's broken.
 
     let daemon_id = [0x42; 16];
-    let mut engine = TransportEngine::new(TransportConfig {
+    let mut engine = unenforced_engine(TransportConfig {
         transport_enabled: true,
         identity_hash: Some(daemon_id),
         local_hops_delta: 0,
@@ -5494,7 +5507,7 @@ fn test_issue4_external_data_to_1hop_via_transport_works() {
 
 #[test]
 fn decoded_admission_rechecks_dedup_state_before_ingestion() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let flags = PacketFlags {
         header_type: constants::HEADER_1,
         context_flag: constants::FLAG_UNSET,
@@ -5532,7 +5545,7 @@ fn decoded_admission_rechecks_dedup_state_before_ingestion() {
 
 #[test]
 fn decoded_admission_rechecks_interface_hops_and_preserves_metadata() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     let flags = PacketFlags {
         header_type: constants::HEADER_1,
         context_flag: constants::FLAG_UNSET,
@@ -5581,7 +5594,7 @@ fn decoded_admission_rechecks_interface_hops_and_preserves_metadata() {
 // Replacing a due entry must not postpone it beyond every subsequent tick.
 #[test]
 fn repeated_path_requests_do_not_postpone_pending_response() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let dest = [0xD6; 16];
@@ -5616,7 +5629,7 @@ fn repeated_path_requests_do_not_postpone_pending_response() {
 #[test]
 fn refreshed_announce_does_not_postpone_pending_send() {
     for path_response in [false, true] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         let dest = [0xD7; 16];
         engine.paths.table.insert(
@@ -5653,7 +5666,7 @@ fn announce_replacement_does_not_revive_expired_or_completed_deadlines() {
     for expired in [false, true] {
         let mut config = make_config(true);
         config.announce_table_ttl_secs = 10.0;
-        let mut engine = TransportEngine::new(config);
+        let mut engine = unenforced_engine(config);
         let dest = [0xD8; 16];
         let mut old = make_announce_entry(dest, 100.0, 32);
         old.retransmit_timeout = 100.2;
@@ -5670,7 +5683,7 @@ fn announce_replacement_does_not_revive_expired_or_completed_deadlines() {
 }
 
 fn relay_with_validated_link(link_id: [u8; 16]) -> TransportEngine {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     engine.register_link(
@@ -5853,7 +5866,7 @@ fn deferred_hash_is_computed_when_routing_changes_before_handling() {
 fn own_link_resource_transfers_alone_skip_hashing() {
     let link_id = [0x50; 16];
     let own_link = || {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         engine.register_destination(link_id, constants::DESTINATION_LINK);
         engine
@@ -5911,7 +5924,7 @@ fn own_link_resource_transfers_alone_skip_hashing() {
         assert_eq!(decoded.packet_hash(), Some(&part.packet_hash));
 
         // A transfer for no local destination is hashed.
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         let decoded = engine.decode_inbound(part.raw.as_slice().into()).unwrap();
         assert_eq!(decoded.packet_hash(), Some(&part.packet_hash));
@@ -5937,7 +5950,7 @@ fn own_link_resource_transfers_alone_skip_hashing() {
 
 #[test]
 fn seeding_table_hashing_keeps_reverse_entries() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     for i in 0..100u8 {
         engine.routes.reverse.insert(
             [i; 16],
@@ -5986,7 +5999,7 @@ fn seeding_table_hashing_keeps_reverse_entries() {
 fn make_issue183_daemon(transport_enabled: bool) -> (TransportEngine, [u8; 16]) {
     let mut config = make_config(transport_enabled);
     config.identity_hash = Some([0x42; 16]);
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     // Unstamped; the stamping tests switch STAMP_PRS on (upstream 51fa8413
     // made it the default).
     engine.set_stamp_prs(false);
@@ -6739,7 +6752,7 @@ fn stamping_shared_instance_queues_stamps_for_unstamped_local_client_path_reques
 fn test_shared_instance_without_transport_or_local_clients_ignores_path_request() {
     let mut config = make_config(false);
     config.identity_hash = Some([0x42; 16]);
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(3, constants::MODE_FULL));
     engine.register_interface(make_interface(4, constants::MODE_FULL));
 
@@ -6787,7 +6800,7 @@ fn test_shared_instance_with_transport_answers_path_request_for_local_client_imm
 fn test_shared_client_does_not_relay_for_its_shared_instance() {
     // A shared client flags its interface to the daemon as a local client
     // but has no transport identity; it must not act as a shared instance.
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_local_client_interface(1));
 
     let response = build_issue183_client_announce(constants::CONTEXT_NONE, [0x42; 10]);
@@ -6820,7 +6833,7 @@ fn test_shared_client_does_not_relay_for_its_shared_instance() {
 fn make_pr190_one_hop_via_transport_engine() -> (TransportEngine, [u8; 16], [u8; 16]) {
     let mut config = make_config(true);
     config.identity_hash = Some([0x42; 16]);
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -6911,7 +6924,7 @@ fn test_pr190_one_hop_via_transport_outbound_sends_h1_as_is() {
 
 #[test]
 fn path_pool_counts_report_never_used_destinations() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let mut used = make_path_entry(1000.0, 1, InterfaceId(1), [0x11; 16]);
     used.used = 2000.0;
@@ -6928,7 +6941,7 @@ fn path_pool_counts_report_never_used_destinations() {
 // interfaces their requests came in on, each once.
 #[test]
 fn link_distribution_counts_per_destination() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let dest = [0xAA; 16];
     let other = [0xBB; 16];
     for (link_id, destination_hash, validated, received, traffic) in [
@@ -6972,7 +6985,7 @@ fn link_distribution_counts_per_destination() {
             },
         ]
     );
-    assert!(TransportEngine::new(make_config(true))
+    assert!(unenforced_engine(make_config(true))
         .link_distribution()
         .is_empty());
 }
@@ -6983,7 +6996,7 @@ fn link_distribution_counts_per_destination() {
 // as a dict key does; one removed and inserted again goes to the end.
 #[test]
 fn link_distribution_follows_link_table_insertion_order() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let first = [0xAA; 16];
     let second = [0x11; 16];
     let link = |destination_hash, received| LinkEntry {
@@ -7053,7 +7066,7 @@ fn link_distribution_follows_link_table_insertion_order() {
 
 #[test]
 fn outbound_marks_path_used_timestamp() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let dest_hash = [0x99; 16];
     engine.inject_path(
@@ -7085,7 +7098,7 @@ fn outbound_marks_path_used_timestamp() {
 /// injected so the daemon forwards the packet.
 #[test]
 fn test_pr190_one_hop_via_shared_instance_still_injects_h2() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_local_client_interface(1));
     let dest_hash = [0x99; 16];
     let daemon_id = [0x77; 16];
@@ -7136,11 +7149,31 @@ fn stamp_requirements_default_to_the_protocol_constants() {
 }
 
 #[test]
+fn a_default_engine_drops_unstamped_announces_and_path_requests() {
+    // Upstream e2b846b6 turns STAMPS_ENFORCED on: with no configuration,
+    // Transport.inbound drops an announce without a stamp and
+    // path_request_handler ignores a path request without one.
+    const { assert!(constants::STAMPS_ENFORCED) };
+    let mut engine = TransportEngine::new(make_config(true));
+    engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
+    engine.register_interface(make_interface(2, constants::MODE_FULL));
+
+    let (unstamped, _) = signed_announce_packet(0x3a, None);
+    feed_announce(&mut engine, &unstamped, 1000.0);
+    assert!(!engine.has_path(&unstamped.destination_hash));
+
+    let request = make_transport_path_request_data(&[0xE5; 16], &[0x99; 16], &[0x05; 16]);
+    assert!(engine
+        .handle_path_request(&request, InterfaceId(1), 1000.0)
+        .is_empty());
+}
+
+#[test]
 fn enforced_announce_stamps_use_the_configured_destination_cost() {
     // Transport.inbound with STAMPS_ENFORCED drops announces whose stamp does
     // not reach DESTINATION_COST (Identity.py:766, Transport.py:2105); both
     // are set from `[stamps] enforce_stamps` / `destination_cost`.
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
 
     // Not enforced: an unstamped announce installs a path.
@@ -7188,7 +7221,7 @@ fn enforced_announce_stamps_use_the_receiving_interface_cost() {
         (crate::stamp::StampCost::ZERO, Some(cap), false),
         (crate::stamp::StampCost::ZERO, None, true),
     ] {
-        let mut engine = TransportEngine::new(make_config(false));
+        let mut engine = unenforced_engine(make_config(false));
         let mut interface = make_interface(1, constants::MODE_FULL);
         interface.stamp_costs.destination_cost = interface_cost;
         engine.register_interface(interface);
@@ -7215,7 +7248,7 @@ fn enforced_announce_stamps_are_rechecked_on_a_signature_cache_hit() {
     let ext = stamp_ext_payload(0xA5);
     let cap = crate::stamp::StampCost::from_whole(u32::from(constants::STAMP_COST_CAP));
     for (second_cost, accepted) in [(crate::stamp::StampCost::ZERO, true), (cap, false)] {
-        let mut engine = TransportEngine::new(make_config(false));
+        let mut engine = unenforced_engine(make_config(false));
         let mut first = make_interface(1, constants::MODE_FULL);
         first.stamp_costs.destination_cost = Some(crate::stamp::StampCost::ZERO);
         engine.register_interface(first);
@@ -7285,7 +7318,7 @@ fn feed_announce_on(
 #[test]
 fn blocked_destination_types_are_dropped_at_ingress() {
     let sigcache = crate::transport::destination_filter::destination_type("sigcache.test");
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_local_client_interface(2));
     engine.destination_filter_mut().block(sigcache);
@@ -7307,7 +7340,7 @@ fn required_only_admits_allowed_wanted_and_own_local_destination_types() {
     use crate::transport::destination_filter::destination_type;
     let sigcache = destination_type("sigcache.test");
     let setup = || {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         engine.register_interface(make_local_client_interface(2));
         engine.destination_filter_mut().set_required_only(true);
@@ -7363,7 +7396,7 @@ fn enforced_path_request_stamps_use_the_receiving_interface_cost() {
         (0x06, crate::stamp::StampCost::ZERO, Some(cap), false),
         (0x07, crate::stamp::StampCost::ZERO, None, true),
     ] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         let mut interface = make_interface(1, constants::MODE_ACCESS_POINT);
         interface.stamp_costs.pr_cost = interface_cost;
         engine.register_interface(interface);
@@ -7388,7 +7421,7 @@ fn enforced_path_request_stamps_use_the_receiving_interface_cost() {
 fn enforced_path_request_stamps_use_the_configured_cost() {
     // Transport.path_request_handler with STAMPS_ENFORCED ignores requests
     // whose stamp does not reach PR_COST (Transport.py:3847, 3964).
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_ACCESS_POINT));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
 
@@ -7402,7 +7435,7 @@ fn enforced_path_request_stamps_use_the_configured_cost() {
             .handle_path_request(&unstamped, InterfaceId(1), 1000.0)
             .len(),
         1,
-        "not enforced by default"
+        "accepted when not enforced"
     );
 
     let mut requirements = StampRequirements {
@@ -7438,7 +7471,7 @@ fn enforced_path_request_stamps_use_the_configured_cost() {
 // =========================================================================
 
 fn rediscovery_engine(transport_enabled: bool) -> TransportEngine {
-    let mut engine = TransportEngine::new(make_config(transport_enabled));
+    let mut engine = unenforced_engine(make_config(transport_enabled));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     engine.register_interface(make_interface(3, constants::MODE_FULL));
@@ -7700,7 +7733,7 @@ fn filtered_flags(engine: &mut TransportEngine) -> (bool, bool) {
 
 #[test]
 fn held_announces_limit_applies_only_while_ingress_limiting() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.ingress_control = crate::transport::types::IngressControlConfig::enabled();
     inbound.ingress_control.max_held_announces = 1;
@@ -7756,7 +7789,7 @@ fn held_announces_limit_applies_only_while_ingress_limiting() {
 
 #[test]
 fn announce_with_too_many_hops_to_hold_is_a_filtered_announce() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.ingress_control = crate::transport::types::IngressControlConfig::enabled();
     inbound.ia_freq = constants::IC_BURST_FREQ + 1.0;
@@ -7776,7 +7809,7 @@ fn announce_with_too_many_hops_to_hold_is_a_filtered_announce() {
 
 #[test]
 fn blackholed_announce_is_a_filtered_announce() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let identity = rns_crypto::identity::Identity::new(&mut rns_crypto::FixedRng::new(&[0x44; 32]));
     engine.blackhole_identity(*identity.hash(), 0.0, None, None);
@@ -7796,7 +7829,7 @@ fn ingress_limiting_holds_only_valid_announces() {
     // blackholed identity and stamp before ingress limiting: while an
     // interface is limiting, an invalid announce is a protocol violation
     // and a blackholed one a filtered announce, neither held.
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.ingress_control = crate::transport::types::IngressControlConfig::enabled();
     inbound.ia_freq = constants::IC_BURST_FREQ + 1.0;
@@ -7879,7 +7912,7 @@ fn a_direct_path_response_replaces_a_relayed_cached_one() {
     // emission). Upstream replaces the path with D's answer.
     let mut config = make_config(true);
     config.prefer_shorter_path = true;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(1, constants::MODE_FULL)); // to C
     engine.register_interface(make_interface(2, constants::MODE_FULL)); // to D
     let mut rng = rns_crypto::FixedRng::new(&[0x88; 32]);
@@ -7921,7 +7954,7 @@ fn the_same_announce_over_a_shorter_route_replaces_a_long_path() {
     for prefer_shorter_path in [true, false] {
         let mut config = make_config(true);
         config.prefer_shorter_path = prefer_shorter_path;
-        let mut engine = TransportEngine::new(config);
+        let mut engine = unenforced_engine(config);
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         engine.register_interface(make_interface(2, constants::MODE_FULL));
         let mut rng = rns_crypto::FixedRng::new(&[0x88; 32]);
@@ -7952,7 +7985,7 @@ fn the_same_announce_over_a_shorter_route_replaces_a_long_path() {
 fn waiting_local_path_request_skips_ingress_limiting() {
     // Upstream skips the ingress limit check while a path request, local
     // or for discovery, waits for the destination (logged since daec67a1).
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.ingress_control = crate::transport::types::IngressControlConfig::enabled();
     inbound.ia_freq = constants::IC_BURST_FREQ + 1.0;
@@ -7984,7 +8017,7 @@ fn only_valid_announces_start_or_end_an_announce_burst() {
     // announce only after its signature and identity pass, so an invalid
     // or blackholed one neither starts nor ends a burst.
     let config = crate::transport::types::IngressControlConfig::enabled();
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.ingress_control = config;
     inbound.ia_freq = constants::IC_BURST_FREQ + 1.0;
@@ -8038,7 +8071,7 @@ fn only_valid_announces_start_or_end_an_announce_burst() {
 fn held_and_released_announces_count_as_received() {
     // Upstream c850cdac: an announce ingress control takes up counts as
     // received without bytes; once released and accepted, with its size.
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.ingress_control = crate::transport::types::IngressControlConfig::enabled();
     inbound.ia_freq = constants::IC_BURST_FREQ + 1.0;
@@ -8079,7 +8112,7 @@ fn held_and_released_announces_count_as_received() {
 fn held_announces_that_cannot_update_a_path_are_culled() {
     // Upstream 85d36979: before releasing, ingress control drops held
     // announces whose destination gained a path they can no longer update.
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut limited = make_interface(1, constants::MODE_FULL);
     limited.ingress_control = crate::transport::types::IngressControlConfig::enabled();
     limited.ia_freq = constants::IC_BURST_FREQ + 1.0;
@@ -8157,7 +8190,7 @@ fn announces_that_cannot_update_a_known_path_are_prefiltered() {
     // Upstream 096e6726: for a destination with a path, an announce that
     // could not update it is a received announce without bytes and a
     // filtered announce, dropped before its signature is validated.
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let mut rng = rns_crypto::FixedRng::new(&[0x88; 32]);
     let now = 10_000.0;
@@ -8215,7 +8248,7 @@ fn held_frames_are_filtered_and_releases_are_charged_again() {
     // Upstream 29dc449a: `preprocess_inbound` returns false after holding,
     // so the held frame's bytes are filtered, and the release goes through
     // `Transport.inbound` with accounting, so its frame is charged again.
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     let mut inbound = make_interface(1, constants::MODE_FULL);
     inbound.ingress_control = crate::transport::types::IngressControlConfig::enabled();
     inbound.ia_freq = constants::IC_BURST_FREQ + 1.0;
@@ -8324,7 +8357,7 @@ fn forwarded_link_request_mtu_follows_next_hop_upgradability() {
     for (upgradable, expected) in [(false, None), (true, Some(16_384))] {
         let mut config = make_config(true);
         config.identity_hash = Some([0x42; 16]);
-        let mut engine = TransportEngine::new(config);
+        let mut engine = unenforced_engine(config);
         let mut inbound = make_interface(1, constants::MODE_FULL);
         inbound.mtu = 262_144;
         inbound.mtu_upgradable = true;
@@ -8356,7 +8389,7 @@ fn forwarded_link_request_mtu_follows_next_hop_upgradability() {
 #[test]
 fn local_link_request_mtu_is_clamped_to_receiving_interface() {
     for (mtu, upgradable, expected) in [(508, false, 500), (16_384, true, 16_384)] {
-        let mut engine = TransportEngine::new(make_config(false));
+        let mut engine = unenforced_engine(make_config(false));
         let mut iface = make_interface(1, constants::MODE_FULL);
         iface.mtu = mtu;
         iface.mtu_upgradable = upgradable;
@@ -8393,7 +8426,7 @@ fn announce_reaching_pathfinder_m_hops_is_not_sent_on() {
     let mut raw = packet.raw.clone();
     raw[1] = constants::PATHFINDER_M - 1;
 
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let mut local_client = make_interface(3, constants::MODE_FULL);
@@ -8442,7 +8475,7 @@ fn announce_reaching_pathfinder_m_hops_is_not_sent_on() {
 fn transit_engine_with_reverse_cap(cap: usize) -> TransportEngine {
     let mut config = make_config(true);
     config.max_reverse_entries = cap;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     engine.inject_path(
@@ -8580,7 +8613,7 @@ fn reverse_table_flood_stays_within_cap() {
 fn transit_engine_with_link_cap(cap: usize) -> TransportEngine {
     let mut config = make_config(true);
     config.max_link_entries = cap;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     engine.inject_path(

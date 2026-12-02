@@ -948,7 +948,13 @@ fn rngit_work_document_local_permissions_work_over_rns_link() {
 /// The config file can only turn stamping on, so this uses the runtime keys.
 fn unstamped(node: &RnsNode) {
     use rns_net::event::{query, RuntimeConfigValue};
-    for key in ["global.stamp_destinations", "global.stamp_path_requests"] {
+    // Stamps are also enforced by default since upstream e2b846b6.
+    for key in [
+        "global.stamp_destinations",
+        "global.stamp_path_requests",
+        "global.stamps_enforced",
+        "global.lr_stamps_enforced",
+    ] {
         let response = node.query(query::SetRuntimeConfig {
             key: key.into(),
             value: RuntimeConfigValue::Bool(false),

@@ -2,7 +2,7 @@ use super::*;
 use crate::packet::PacketFlags;
 use crate::transport::tables::ReverseEntry;
 use crate::transport::tests::{
-    make_config, make_interface, make_local_client_interface, make_path_entry,
+    make_config, make_interface, make_local_client_interface, make_path_entry, unenforced_engine,
 };
 
 const OUR_ID: [u8; 16] = [0x42; 16];
@@ -50,7 +50,7 @@ fn sent_on(actions: &[TransportAction], iface: u64) -> Option<&PacketBytes> {
 
 #[test]
 fn accepts_inbound_frame_applies_the_packet_filter() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let data = packet(
         flags(
@@ -78,7 +78,7 @@ fn accepts_inbound_frame_applies_the_packet_filter() {
 /// link request proof.
 #[test]
 fn inbound_packet_hashes_are_remembered_as_upstream() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let relayed_link = [0x4C; 16];
     engine.register_link(
@@ -166,7 +166,7 @@ fn inbound_packet_hashes_are_remembered_as_upstream() {
 /// clients and the network.
 #[test]
 fn only_plain_broadcasts_are_bridged_to_local_clients() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let bridged = |actions: &[TransportAction]| {
@@ -197,7 +197,7 @@ fn only_plain_broadcasts_are_bridged_to_local_clients() {
 /// even when it carries this node's transport id.
 #[test]
 fn announce_addressed_to_this_transport_is_not_forwarded() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let dest = [0xA7; 16];
@@ -228,7 +228,7 @@ fn announce_addressed_to_this_transport_is_not_forwarded() {
 fn local_hops_delta_masks_only_local_zero_hop_packets_leaving_the_instance() {
     let mut config = make_config(true);
     config.local_hops_delta = 5;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     engine.register_interface(make_local_client_interface(3));
@@ -312,7 +312,7 @@ fn link_traffic_is_relayed_only_by_nodes_with_a_transport_identity() {
         (shared, true),
         (make_config(false), false),
     ] {
-        let mut engine = TransportEngine::new(config);
+        let mut engine = unenforced_engine(config);
         engine.register_interface(make_local_client_interface(1));
         engine.register_interface(make_interface(2, constants::MODE_FULL));
         engine.register_link(link_id, relayed_link(2, 1));
@@ -327,7 +327,7 @@ fn link_traffic_is_relayed_only_by_nodes_with_a_transport_identity() {
 #[test]
 fn forwarded_link_traffic_counts_raw_bytes() {
     let link_id = [0x4C; 16];
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     engine.register_interface(make_interface(3, constants::MODE_FULL));
@@ -391,7 +391,7 @@ fn link_table_traffic_counts_relayed_bytes_but_local_clients() {
     let to_remote = [0x4C; 16];
     let from_client = [0x4D; 16];
     let unvalidated = [0x4E; 16];
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     engine.register_interface(make_local_client_interface(3));
@@ -487,7 +487,7 @@ fn link_table_does_not_relay_announces_link_requests_or_their_proofs() {
         // The proof is relayed once, as a proof.
         (constants::PACKET_TYPE_PROOF, constants::CONTEXT_LRPROOF, 1),
     ] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         engine.register_interface(make_interface(2, constants::MODE_FULL));
         engine.register_link(link_id, relayed_link(2, 1));
@@ -515,7 +515,7 @@ fn link_table_does_not_relay_announces_link_requests_or_their_proofs() {
 /// the same length is delivered as received.
 #[test]
 fn local_delivery_clamps_only_link_request_signalling() {
-    let mut engine = TransportEngine::new(make_config(false));
+    let mut engine = unenforced_engine(make_config(false));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let dest = [0xE1; 16];
     engine.register_destination(dest, constants::DESTINATION_SINGLE);
@@ -564,7 +564,7 @@ fn ingress_control_holds_only_unrequested_announces_during_a_burst() {
         (100.0, constants::CONTEXT_NONE, true, false),
         (0.0, constants::CONTEXT_NONE, false, false),
     ] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(InterfaceInfo {
             ingress_control: crate::transport::types::IngressControlConfig::enabled(),
             ia_freq,
@@ -599,7 +599,7 @@ fn announce_rate_limit_spares_path_responses() {
         (constants::CONTEXT_NONE, true),
         (constants::CONTEXT_PATH_RESPONSE, false),
     ] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(InterfaceInfo {
             announce_rate_target: Some(3600.0),
             ..make_interface(1, constants::MODE_FULL)
@@ -623,7 +623,7 @@ fn announce_rate_limit_spares_path_responses() {
 fn only_a_local_clients_path_response_answers_a_pending_request() {
     use super::local_client_announce_tests::announce_in_context;
     for (from, answered) in [(2, true), (1, false)] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         engine.register_interface(make_local_client_interface(2));
         engine.register_interface(make_interface(3, constants::MODE_FULL));
@@ -659,7 +659,7 @@ fn only_a_local_clients_path_response_answers_a_pending_request() {
 #[test]
 fn a_local_clients_path_response_answers_only_the_requesting_interface() {
     use super::local_client_announce_tests::announce_in_context;
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_local_client_interface(2));
     engine.register_interface(make_interface(3, constants::MODE_FULL));
@@ -711,7 +711,7 @@ fn a_local_clients_path_response_answers_only_the_requesting_interface() {
 fn a_local_clients_announce_marks_its_path_responsive() {
     use super::local_client_announce_tests::announce_in_context;
     for (serves, from, responsive) in [(true, 2, true), (true, 1, false), (false, 2, false)] {
-        let mut engine = TransportEngine::new(make_config(serves));
+        let mut engine = unenforced_engine(make_config(serves));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         engine.register_interface(make_local_client_interface(2));
         let announce =
@@ -743,7 +743,7 @@ fn a_local_clients_path_response_marks_its_path_responsive() {
     use super::local_client_announce_tests::announce_with_random_blob;
     use crate::transport::tests::make_random_blob;
     for (known, pending) in [(false, false), (false, true), (true, false), (true, true)] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         engine.register_interface(make_local_client_interface(2));
         let response = announce_with_random_blob(
@@ -796,7 +796,7 @@ fn a_local_clients_path_response_marks_its_path_responsive() {
 /// state of that path set to `state` if any.
 fn engine_with_known_path(dest: [u8; 16], hops: u8, state: Option<u8>) -> TransportEngine {
     use crate::transport::tests::make_random_blob;
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let mut path = make_path_entry(900.0, hops, InterfaceId(1), [0x29; 16]);
@@ -1290,7 +1290,7 @@ fn rebroadcast(hops: u8) -> RawPacket {
 fn local_rebroadcasts_end_retransmission_after_a_retry() {
     let dest = [0xAD; 16];
     for (retries, removed_after) in [(1, Some(2)), (0, None)] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine
             .announces
             .table
@@ -1308,7 +1308,7 @@ fn local_rebroadcasts_end_retransmission_after_a_retry() {
     }
 
     // A rebroadcast at other hops is not a local one.
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine
         .announces
         .table
@@ -1324,7 +1324,7 @@ fn local_rebroadcasts_end_retransmission_after_a_retry() {
 fn announce_passed_on_by_another_node_ends_retransmission() {
     let dest = [0xAD; 16];
     for (retries, now, removed) in [(1, 1500.0, true), (0, 1500.0, false), (1, 2000.0, false)] {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine
             .announces
             .table
@@ -1339,7 +1339,7 @@ fn announce_passed_on_by_another_node_ends_retransmission() {
 
     // An announce without a transport id is received from its
     // destination and leaves the table alone.
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine
         .announces
         .table
@@ -1364,7 +1364,7 @@ fn announce_passed_on_by_another_node_ends_retransmission() {
 #[test]
 fn prefilter_spares_path_responses() {
     use crate::transport::tests::make_random_blob;
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let dest = [0xAE; 16];
     engine.upsert_path_destination(
@@ -1454,7 +1454,7 @@ fn lrproof(link_id: &[u8; 16], hops: u8) -> RawPacket {
 fn shared_instance_relays_link_proofs_for_its_local_clients() {
     let mut config = make_config(false);
     config.identity_hash = Some(OUR_ID);
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let link_id = [0x4D; 16];
@@ -1477,7 +1477,7 @@ fn shared_instance_relays_link_proofs_for_its_local_clients() {
 /// no relay entry for: one it requested itself.
 #[test]
 fn link_proof_without_relay_entry_is_delivered_locally() {
-    let mut engine = TransportEngine::new(make_config(true));
+    let mut engine = unenforced_engine(make_config(true));
     engine.register_interface(make_interface(1, constants::MODE_FULL));
     let actions = receive(&mut engine, &lrproof(&[0x4E; 16], 0), 1);
     assert!(actions
@@ -1491,7 +1491,7 @@ fn link_proof_without_relay_entry_is_delivered_locally() {
 fn link_proof_from_local_client_to_network_carries_local_hops_delta() {
     let mut config = make_config(true);
     config.local_hops_delta = 5;
-    let mut engine = TransportEngine::new(config);
+    let mut engine = unenforced_engine(config);
     engine.register_interface(make_local_client_interface(1));
     engine.register_interface(make_interface(2, constants::MODE_FULL));
     let link_id = [0x4F; 16];
@@ -1530,7 +1530,7 @@ fn shared_instance_routes_proofs_for_its_local_clients() {
     for (receiving, outbound, arrives, relayed) in [(1, 2, 2, 1), (2, 1, 1, 2)] {
         let mut config = make_config(false);
         config.identity_hash = Some(OUR_ID);
-        let mut engine = TransportEngine::new(config);
+        let mut engine = unenforced_engine(config);
         engine.register_interface(make_local_client_interface(1));
         engine.register_interface(make_interface(2, constants::MODE_FULL));
         engine.routes.reverse.insert(
@@ -1568,7 +1568,7 @@ fn protocol_violation_on(actions: &[TransportAction], iface: u64) -> bool {
 #[test]
 fn forwarded_link_request_needing_a_clamp_in_a_mode_not_enabled_is_dropped() {
     for mode in 0u8..=7 {
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(InterfaceInfo {
             mtu: 262_144,
             mtu_upgradable: true,
@@ -1619,7 +1619,7 @@ fn forwarded_link_request_needing_a_clamp_in_a_mode_not_enabled_is_dropped() {
 fn local_link_request_needing_a_clamp_in_a_mode_not_enabled_is_dropped() {
     for mode in 0u8..=7 {
         for (mtu, clamped) in [(262_144, true), (500, false)] {
-            let mut engine = TransportEngine::new(make_config(false));
+            let mut engine = unenforced_engine(make_config(false));
             engine.register_interface(make_interface(1, constants::MODE_FULL));
             let dest = [0xC5; 16];
             engine.register_destination(dest, constants::DESTINATION_SINGLE);
@@ -1695,7 +1695,7 @@ fn copy_of_a_removed_paths_announce() {
             "{:?} context {} emitted {} requested {}",
             case.recovery, case.context, case.emitted, case.requested
         );
-        let mut engine = TransportEngine::new(make_config(true));
+        let mut engine = unenforced_engine(make_config(true));
         engine.register_interface(make_interface(1, constants::MODE_FULL));
         engine.register_interface(make_interface(2, constants::MODE_FULL));
         engine.config.unresponsive_path_recovery = case.recovery;

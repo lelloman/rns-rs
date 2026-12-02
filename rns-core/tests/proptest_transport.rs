@@ -27,6 +27,18 @@ use rns_core::transport::{InboundFrame, RxMetadata, TransportEngine};
 use rns_crypto::identity::Identity;
 use rns_crypto::FixedRng;
 
+/// An engine that accepts unstamped traffic. Stamps are enforced by default
+/// since upstream e2b846b6; the scenarios here use unstamped announces and
+/// requests, and enforcement is covered by the engine's unit tests.
+fn unenforced_engine(config: TransportConfig) -> TransportEngine {
+    let mut engine = TransportEngine::new(config);
+    engine.set_stamp_requirements(rns_core::transport::types::StampRequirements {
+        enforced: false,
+        ..Default::default()
+    });
+    engine
+}
+
 /// `cases` per property, unless `PROPTEST_CASES` asks for a deeper run.
 fn config(cases: u32) -> ProptestConfig {
     let cases = std::env::var("PROPTEST_CASES")
@@ -109,7 +121,7 @@ fn interface(id: u64, bitrate: Option<u64>, announce_cap: f64) -> InterfaceInfo 
 }
 
 fn engine(identity_hash: Option<[u8; 16]>, hashlist_max: usize) -> TransportEngine {
-    let mut engine = TransportEngine::new(transport_config(identity_hash, hashlist_max));
+    let mut engine = unenforced_engine(transport_config(identity_hash, hashlist_max));
     engine.register_interface(interface(1, None, constants::ANNOUNCE_CAP));
     engine.register_interface(interface(2, None, constants::ANNOUNCE_CAP));
     engine

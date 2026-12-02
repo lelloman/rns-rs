@@ -392,10 +392,10 @@ default 23.5, `cost_to_fp` 6016). Then:
   link request cost
 - either way the stamp's value is recorded
 
-Stamps are not enforced at this baseline (`STAMPS_ENFORCED = false`):
-unstamped announces and announces with insufficient stamps are accepted and
-forwarded. A node that enables enforcement drops them, both for its own use
-and for transport.
+Stamps are enforced at this baseline (`STAMPS_ENFORCED = true` since
+Reticulum 1.6.2): a node drops unstamped announces and announces with
+insufficient stamps, both for its own use and for transport. A node that
+turns enforcement off accepts and forwards them.
 
 Since Reticulum 1.6.1 a node stamps the announces it emits by default
 (`STAMP_DESTINATIONS`). The stamp targets the destination's value, at least
@@ -608,10 +608,10 @@ default) an initiator also stamps requests to destinations that announced no
 cost, at `LR_COST` (12.5).
 
 The responder computes the request's stamp value over the same workblock.
-Link request stamps are not enforced at this baseline
-(`LR_STAMPS_ENFORCED = false`). With enforcement on, a responder drops,
-without an LRPROOF, a request whose key does not meet the destination's own
-link request cost: its configured cost, or `LR_COST`.
+Link request stamps are enforced at this baseline (`LR_STAMPS_ENFORCED =
+true` since Reticulum 1.6.2): a responder drops, without an LRPROOF, a
+request whose key does not meet the destination's own link request cost: its
+configured cost, or `LR_COST`. With enforcement off it accepts the request.
 
 The blackhole list destination `rnstransport.info.blackhole` (Section 15.6)
 uses a link request cost of 5.25.
@@ -1189,9 +1189,9 @@ receiving interface (`pr_cost`, default 15.8, `cost_to_fp` 4045), as in
 Section 10.2. `flags` is `0x00` on a stamped request. `0xff` with an all-zero
 stamp marks an unstamped request relayed by a stamp-aware node; its stamp
 fails the check. An extension with any other marker is not a stamp. As for
-announces, path request stamps are not enforced at this baseline: unstamped
-and insufficiently stamped requests are processed. A node that enables
-enforcement drops them.
+announces, path request stamps are enforced at this baseline: unstamped and
+insufficiently stamped requests are dropped. A node that turns enforcement
+off processes them.
 
 Since Reticulum 1.6.1 a node stamps the path requests it originates by
 default (`STAMP_PRS`), at `PR_VALUE` (15.8). A request whose stamp is not
@@ -1299,7 +1299,7 @@ This document currently specifies the `RNS-Compat/1` profile:
 - explicit proofs
 - AES-256-CBC, the only enabled link mode
 - stamp extensions on announces and path requests and stamped link request
-  keys (Sections 10.1, 11.7 and 15.7), emitted by default and not enforced
+  keys (Sections 10.1, 11.7 and 15.7), emitted and enforced by default
 - tunnel synthesis with its extension (Section 15.8)
 - transport heuristics as defined in Section 15
 
@@ -1339,9 +1339,9 @@ Known limitations of the current compatible profile:
 - destination hashes remain visible in packet headers for routing
 - announce replay resistance is heuristic, not globally sequenced
 - the compatible token format uses CBC + HMAC rather than a modern AEAD
-- open networks remain susceptible to resource-exhaustion attacks; stamps
-  are not enforced at this baseline, so they only limit flooding once nodes
-  enable enforcement
+- open networks remain susceptible to resource-exhaustion attacks; stamps,
+  enforced by default since 1.6.2, raise the cost of flooding but do not
+  remove it
 
 ## 19. Out of Scope
 
