@@ -59,9 +59,13 @@ pub(super) fn build_stamps_section(
     };
 
     // Enable-only booleans (Reticulum.py: `if value == True: ... = True`).
-    if flag("enforce_stamps")? {
-        section.stamps_enforced = true;
-        section.lr_stamps_enforced = true;
+    // Divergence: `enforce_stamps = no` turns enforcement off, which
+    // upstream's config cannot. Since 1.6.2 enforcement is on by default and
+    // most of the network does not stamp yet, so an operator needs a way to
+    // keep relaying for unstamped peers that survives a restart.
+    if let Some(enforce) = keys.bool("enforce_stamps")? {
+        section.stamps_enforced = enforce;
+        section.lr_stamps_enforced = enforce;
     }
     if flag("stamp_destinations")? {
         section.stamp_destinations = true;

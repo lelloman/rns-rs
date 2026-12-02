@@ -166,7 +166,7 @@ types, values and costs; the keys and defaults below are the ones it lists:
 | `stamp_destinations` | `yes` | Stamp announces emitted by this instance |
 | `stamp_prs` | `yes` | Stamp path requests emitted by this instance, and unstamped ones forwarded for local clients |
 | `always_stamp_lrs` | `yes` | Also stamp outbound link requests to destinations that announced no link cost, at `lr_cost` |
-| `enforce_stamps` | `yes` | Drop announces and path requests whose stamp is missing or below the required cost, and enforce link request stamps |
+| `enforce_stamps` | `yes` | Drop announces and path requests whose stamp is missing or below the required cost, and enforce link request stamps. `no` turns both off (an rns-rs divergence, see below) |
 | `destination_cost` | `23.5` | Required stamp value of received and transported announces |
 | `destination_value` | `25` | Default target value of generated destination stamps |
 | `pr_cost` | `15.8` | Required stamp value of received path requests |
@@ -177,8 +177,8 @@ types, values and costs; the keys and defaults below are the ones it lists:
 | `max_workers` | unset | Most threads one stamp search uses, at least 1. Without it a search uses every core up to 12 and half of them beyond, as upstream's stamp jobs do |
 | `worker_niceness` | `16` | Scheduling niceness (0-20) of stamp search threads on Linux, so grinding yields the CPU to the node's own work |
 
-The four switches can only enable a feature: `no` keeps the built-in default
-rather than forcing it off, as upstream applies them. Since upstream
+The three emission switches can only enable a feature: `no` keeps the
+built-in default rather than forcing it off, as upstream applies them. Since upstream
 `51fa8413` (1.6.1) `stamp_destinations` and `stamp_prs` default to on, so a
 node stamps the announces and path requests it emits, and since `e2b846b6`
 (1.6.2) `enforce_stamps` defaults to on: received announces, path requests
@@ -186,7 +186,16 @@ and link requests whose stamp is missing or below the required cost are
 dropped. Since `38e36d44` (1.6.2) `always_stamp_lrs` defaults to on too, so
 link requests to destinations that announced no cost are stamped at
 `lr_cost`, the cost such destinations require. As in upstream, the config
-file cannot turn any of these switches off; the runtime keys below can. Link requests are
+file cannot turn the emission switches off; the runtime keys below can.
+
+`enforce_stamps = no` is a deliberate divergence: upstream's config cannot
+turn enforcement off, rns-rs's turns off both `global.stamps_enforced` and
+`global.lr_stamps_enforced` from startup. While most of the network runs
+Reticulum 1.6.0 or earlier, which do not stamp, an enforcing transport node
+drops their announces and path requests and stops relaying for them: on
+2026-12-02 the enforcing vps-us relayed about 35 links where it relayed
+250-550 before, and 600+ again within ten minutes of enforcement being
+turned off. Leave the option out to follow upstream. Link requests are
 already stamped whenever the destination announced a non-zero cost
 (`Transport.STAMP_LRS`, on again since upstream `a8cc6cb2`, which removed the
 `stamp_lrs` option; a leftover `stamp_lrs` line is ignored). Costs and values
