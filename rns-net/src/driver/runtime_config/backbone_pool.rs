@@ -132,8 +132,8 @@ impl Driver {
         // are trusted. Upstream only lists its own name because it does not know
         // about native discoverers.
         const AUTOCONNECT_IMPLS: [&str; 2] = ["RNS", TRANSPORT_IMPLEMENTATION_NAME];
-        // Raised from 1.5.2 in upstream 9b464382.
-        const AUTOCONNECT_MIN_VERSION: [u32; 3] = [1, 5, 7];
+        // Raised from 1.5.2 in upstream 9b464382 and from 1.5.7 in 5f8e3b3d.
+        const AUTOCONNECT_MIN_VERSION: [u32; 3] = [1, 6, 1];
 
         let Some(impl_name) = iface.impl_name.as_deref() else {
             return false;

@@ -722,7 +722,7 @@ fn make_discovered_backbone(
         pr_cost: None,
         interface_type: "BackboneInterface".to_string(),
         impl_name: Some("RNS".to_string()),
-        impl_version: Some("1.5.7".to_string()),
+        impl_version: Some("1.6.1".to_string()),
         transport: true,
         name: name.to_string(),
         discovered: last_heard,
@@ -915,12 +915,12 @@ fn discovered_peer_pool_requires_verified_implementation_unless_overridden() {
     iface.impl_version = Some("9.9.9".into());
     assert!(!driver.upsert_discovered_backbone_peer_pool_candidate(iface.clone()));
 
-    // AUTOCONNECT_MIN_V is 1.5.7 since upstream 9b464382.
+    // AUTOCONNECT_MIN_V is 1.6.1 since upstream 5f8e3b3d.
     iface.impl_name = Some("RNS".into());
-    iface.impl_version = Some("1.5.6".into());
+    iface.impl_version = Some("1.6.0".into());
     assert!(!driver.upsert_discovered_backbone_peer_pool_candidate(iface.clone()));
 
-    iface.impl_version = Some("1.5.7".into());
+    iface.impl_version = Some("1.6.1".into());
     assert!(driver.upsert_discovered_backbone_peer_pool_candidate(iface));
 
     // Native discoverers are trusted even though their version tracks the
@@ -982,7 +982,7 @@ fn discovered_peer_pool_requires_affordable_stamp_costs() {
             time::now(),
         );
         iface.impl_name = Some("RNS".into());
-        iface.impl_version = Some("1.6.0".into());
+        iface.impl_version = Some("1.6.1".into());
         iface
     };
 
