@@ -81,7 +81,10 @@ pub const APP_NAME: &str = "rnstransport";
 pub const DEFAULT_STAMP_VALUE: StampCost = StampCost::from_whole(16);
 
 /// Workblock expand rounds for interface discovery
-pub const WORKBLOCK_EXPAND_ROUNDS: u32 = 20;
+/// (`InterfaceAnnouncer.WORKBLOCK_EXPAND_ROUNDS`). 0 since upstream
+/// 077f2eb1: discovery stamps are made against the non-expanded workblock,
+/// the infohash itself, the same format as network stamps.
+pub const WORKBLOCK_EXPAND_ROUNDS: u32 = 0;
 
 /// Stamp size in bytes
 pub const STAMP_SIZE: usize = 32;
@@ -481,8 +484,9 @@ pub fn parse_interface_announce_with_identity(
         let infohash = sha256(&packed);
         // Upstream aaf08e61, transitional: a stamp is valid against the
         // unexpanded workblock (the infohash itself) or, failing that,
-        // the expanded one announcers use today, and its value comes
-        // from whichever it is valid against.
+        // the one `WORKBLOCK_EXPAND_ROUNDS` gives, and its value comes
+        // from whichever it is valid against. Since 077f2eb1 both are the
+        // unexpanded workblock.
         let unexpanded = stamp_workblock(&infohash, 0);
         let (workblock, value) = if stamp_valid(&stamp, required_stamp_value, &unexpanded) {
             let value = stamp_value(&unexpanded, &stamp);
@@ -1091,9 +1095,11 @@ mod tests {
     }
 
     #[test]
-    fn discovery_stamps_against_either_workblock_are_accepted() {
-        // Upstream aaf08e61 accepts a stamp made against the unexpanded
-        // workblock (the infohash) as well as the expanded one.
+    fn discovery_stamps_are_checked_against_the_unexpanded_workblock() {
+        // Upstream 077f2eb1 checks a stamp against the unexpanded workblock
+        // (the infohash) and falls back to `WORKBLOCK_EXPAND_ROUNDS`, now
+        // also 0, so a stamp made against the 20-round workblock that
+        // earlier announcers used is rejected.
         let packed = msgpack::pack(&Value::Map(discovery_entries(
             "BackboneInterface",
             Some("example.com"),
@@ -1125,21 +1131,19 @@ mod tests {
             "the value comes from the workblock the stamp is valid against"
         );
 
-        let expanded_block = stamp_workblock(&infohash, WORKBLOCK_EXPAND_ROUNDS);
-        let expanded = grind_stamp(&expanded_block, cost);
-        let discovered = parse(&app_data(&expanded)).expect("expanded stamp accepted");
-        assert_eq!(
-            discovered.stamp_value,
-            stamp_value(&expanded_block, &expanded)
-        );
-
-        // A stamp valid against neither is still rejected.
-        let mut invalid = [0xffu8; STAMP_SIZE];
-        while stamp_valid(&invalid, cost, &infohash) || stamp_valid(&invalid, cost, &expanded_block)
-        {
-            invalid[0] = invalid[0].wrapping_sub(1);
+        assert_eq!(WORKBLOCK_EXPAND_ROUNDS, 0);
+        let expanded_block = stamp_workblock(&infohash, 20);
+        // A 20-round stamp that is not also valid against the infohash.
+        let mut expanded = [0u8; STAMP_SIZE];
+        for counter in 0u64.. {
+            expanded[..8].copy_from_slice(&counter.to_be_bytes());
+            if stamp_valid(&expanded, cost, &expanded_block)
+                && !stamp_valid(&expanded, cost, &infohash)
+            {
+                break;
+            }
         }
-        assert!(parse(&app_data(&invalid)).is_none());
+        assert!(parse(&app_data(&expanded)).is_none());
     }
 
     #[test]

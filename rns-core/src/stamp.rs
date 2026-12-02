@@ -16,6 +16,10 @@ extern crate alloc;
 ///
 /// Each round produces 256 bytes via HKDF with a salt derived from SHA256(material + msgpack(n)).
 /// Total workblock size = rounds * 256 bytes.
+///
+/// `expand_rounds` has no default. Upstream's `RNS.Stamps` primitives
+/// default it to `WORKBLOCK_EXPAND_ROUNDS`, 0 since 077f2eb1 (3000 before);
+/// every caller here passes the rounds of the stamp it checks.
 pub fn stamp_workblock(material: &[u8], expand_rounds: u32) -> Vec<u8> {
     use crate::msgpack::{self, Value};
 

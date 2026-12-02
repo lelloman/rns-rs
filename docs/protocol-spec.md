@@ -1277,12 +1277,11 @@ the implementation name and version (`0xfd`, `0xfc`), the interface's
 destination and path request costs (`0xfb`, `0xfa`, floats) and the
 operator's 16-byte LXMF address (`0xf0`).
 
-The stamp is generated over `SHA256(info)` with a 20-round expanded
-workblock (Section 10.2), at the interface's discovery stamp value (16 by
-default). A receiver accepts a stamp that meets its required value against
-the unexpanded workblock, `SHA256(info)` itself, or failing that against the
-20-round expanded one, and takes the value from the workblock it is valid
-against. Receivers ignore discovery announces with more than 127 hops.
+The stamp is generated over the unexpanded workblock (Section 10.2),
+`SHA256(info)` itself, at the interface's discovery stamp value (16 by
+default); stacks before 1.6.2 used a 20-round expanded workblock. A receiver
+accepts a stamp that meets its required value against the unexpanded
+workblock, and takes the value from it. Receivers ignore discovery announces with more than 127 hops.
 
 A node with transport disabled announces its discoverable interfaces only
 when `static_transport_identity` is set (Section 15.3).
