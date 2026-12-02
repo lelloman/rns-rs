@@ -603,8 +603,8 @@ stamp     = link_x25519_pub                              (32 bytes)
 
 The LINKREQUEST carries no further bytes, and `link_id` is derived as in
 Section 11.2. If no key is found within `LINK_STAMP_TIMEOUT` (15 seconds) the
-link fails without a LINKREQUEST being sent. With `ALWAYS_STAMP_LRS` (off by
-default) an initiator also stamps requests to destinations that announced no
+link fails without a LINKREQUEST being sent. With `ALWAYS_STAMP_LRS` (on by
+default since Reticulum 1.6.2) an initiator also stamps requests to destinations that announced no
 cost, at `LR_COST` (12.5).
 
 The responder computes the request's stamp value over the same workblock.
