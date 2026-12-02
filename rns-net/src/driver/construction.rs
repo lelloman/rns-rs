@@ -3,6 +3,25 @@
 use super::*;
 
 impl Driver {
+    /// A driver that accepts unstamped announces, path requests and link
+    /// requests, as most driver tests build them. Stamps are enforced by
+    /// default since upstream e2b846b6; the startup defaults the runtime
+    /// configuration reports follow.
+    #[cfg(test)]
+    pub(crate) fn unenforced(
+        config: TransportConfig,
+        rx: EventReceiver,
+        tx: crate::event::EventSender,
+        callbacks: Box<dyn Callbacks>,
+    ) -> Self {
+        let mut driver = Self::new(config, rx, tx, callbacks);
+        driver.set_stamps_enforced(false);
+        driver.link_manager.link_request_costs().set_enforced(false);
+        driver.runtime_config.defaults.stamps_enforced = false;
+        driver.runtime_config.defaults.lr_stamps_enforced = false;
+        driver
+    }
+
     /// Create a new driver.
     pub fn new(
         config: TransportConfig,

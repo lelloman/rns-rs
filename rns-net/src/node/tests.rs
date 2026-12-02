@@ -464,7 +464,7 @@ fn test_interface_info(id: u64) -> rns_core::transport::types::InterfaceInfo {
 #[test]
 fn static_interface_registration_applies_transport_announce_rate_defaults() {
     let (tx, rx) = crate::event::channel();
-    let mut driver = Driver::new(
+    let mut driver = Driver::unenforced(
         test_transport_config(true),
         rx,
         tx.clone(),
@@ -549,7 +549,7 @@ fn interface_announce_limits_parse_like_upstream() {
 #[test]
 fn configured_interface_announce_limits_override_the_defaults() {
     let (tx, rx) = crate::event::channel();
-    let mut driver = Driver::new(
+    let mut driver = Driver::unenforced(
         test_transport_config(true),
         rx,
         tx.clone(),
@@ -624,7 +624,7 @@ fn configured_interface_announce_limits_override_the_defaults() {
 #[test]
 fn static_interface_registration_applies_transport_ingress_control_defaults() {
     let (tx, rx) = crate::event::channel();
-    let mut driver = Driver::new(
+    let mut driver = Driver::unenforced(
         test_transport_config(true),
         rx,
         tx.clone(),

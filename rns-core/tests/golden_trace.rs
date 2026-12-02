@@ -45,6 +45,18 @@ use rns_crypto::sha256::sha256;
 use rns_crypto::x25519::X25519PrivateKey;
 use rns_crypto::FixedRng;
 
+/// An engine that accepts unstamped traffic. Stamps are enforced by default
+/// since upstream e2b846b6; the scenarios here use unstamped announces and
+/// requests, and enforcement is covered by the engine's unit tests.
+fn unenforced_engine(config: TransportConfig) -> TransportEngine {
+    let mut engine = TransportEngine::new(config);
+    engine.set_stamp_requirements(rns_core::transport::types::StampRequirements {
+        enforced: false,
+        ..Default::default()
+    });
+    engine
+}
+
 // =============================================================================
 // Determinism helpers
 // =============================================================================
@@ -721,7 +733,7 @@ impl Drop for Sim {
 impl Node {
     fn new(name: &'static str, config: TransportConfig, rng: FixedRng) -> Self {
         // The node layer registers the transport control destinations.
-        let mut engine = TransportEngine::new(config);
+        let mut engine = unenforced_engine(config);
         engine.register_destination(path_request_destination(), constants::DESTINATION_PLAIN);
         engine.register_destination(
             rns_core::destination::destination_hash(

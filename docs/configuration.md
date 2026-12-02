@@ -145,8 +145,8 @@ types, values and costs; the keys and defaults below are the ones it lists:
 
 ```ini
 [stamps]
-  # Generation and emission are on by default since 1.6.1.
-  # Opt in early to enforcement.
+  # Generation and emission are on by default since 1.6.1,
+  # and enforcement since 1.6.2.
   # always_stamp_lrs = yes
   # enforce_stamps = yes
 
@@ -166,7 +166,7 @@ types, values and costs; the keys and defaults below are the ones it lists:
 | `stamp_destinations` | `yes` | Stamp announces emitted by this instance |
 | `stamp_prs` | `yes` | Stamp path requests emitted by this instance, and unstamped ones forwarded for local clients |
 | `always_stamp_lrs` | `no` | Also stamp outbound link requests to destinations that announced no link cost, at `lr_cost` |
-| `enforce_stamps` | `no` | Drop announces and path requests whose stamp is missing or below the required cost, and enforce link request stamps |
+| `enforce_stamps` | `yes` | Drop announces and path requests whose stamp is missing or below the required cost, and enforce link request stamps |
 | `destination_cost` | `23.5` | Required stamp value of received and transported announces |
 | `destination_value` | `25` | Default target value of generated destination stamps |
 | `pr_cost` | `15.8` | Required stamp value of received path requests |
@@ -180,10 +180,12 @@ types, values and costs; the keys and defaults below are the ones it lists:
 The four switches can only enable a feature: `no` keeps the built-in default
 rather than forcing it off, as upstream applies them. Since upstream
 `51fa8413` (1.6.1) `stamp_destinations` and `stamp_prs` default to on, so a
-node stamps the announces and path requests it emits; `always_stamp_lrs` and
-`enforce_stamps` stay off, and upstream plans to turn enforcement on in
-1.6.2. As in upstream, the config file cannot turn the two emission switches
-off; the runtime keys below can. Link requests are
+node stamps the announces and path requests it emits, and since `e2b846b6`
+(1.6.2) `enforce_stamps` defaults to on: received announces, path requests
+and link requests whose stamp is missing or below the required cost are
+dropped. `always_stamp_lrs` stays off. As in upstream, the config file
+cannot turn the emission switches or enforcement off; the runtime keys
+below can. Link requests are
 already stamped whenever the destination announced a non-zero cost
 (`Transport.STAMP_LRS`, on again since upstream `a8cc6cb2`, which removed the
 `stamp_lrs` option; a leftover `stamp_lrs` line is ignored). Costs and values
@@ -238,7 +240,8 @@ requests with its own `[stamps]` section, as upstream's do, and keeps its
 destination stamps under the config directory's `storage/stamps`, next to the
 instance's. A node with no stamp store, such as a client started with
 `RnsNode::connect_shared` or a node started in code without a storage
-directory, announces unstamped: it has nowhere to keep a stamp.
+directory, announces unstamped: it has nowhere to keep a stamp. Nodes that
+enforce stamps, the default since 1.6.2, drop those announces.
 
 The emission switches are also runtime config keys, so a running node can be
 switched to unstamped emission and back without a restart.
@@ -253,7 +256,7 @@ rns-ctl config get global.stamp_destinations         # true by default
 rns-ctl config set global.stamp_path_requests false
 rns-ctl config set global.always_stamp_link_requests true
 rns-ctl config set global.stamp_link_requests false
-rns-ctl config set global.stamps_enforced true
+rns-ctl config set global.stamps_enforced false
 rns-ctl config reset global.stamp_path_requests
 ```
 
@@ -299,8 +302,8 @@ announced cost grind their link request key to it. With
 `always_stamp_lrs`, requests to destinations that announced no cost are ground
 to the local `lr_cost`, fraction included; an announced cost of 0 still means
 unstamped. Responders only check it when
-`global.lr_stamps_enforced` (upstream `Transport.LR_STAMPS_ENFORCED`, off by
-default) is on, dropping link requests whose stamp is below the destination's
+`global.lr_stamps_enforced` (upstream `Transport.LR_STAMPS_ENFORCED`, on by
+default since `e2b846b6`) is on, dropping link requests whose stamp is below the destination's
 cost; the key applies immediately and, like the others, resets to the value
 from the `[stamps]` section (`enforce_stamps`).
 Upstream `796ef2d4` wrote this check inverted, dropping the valid requests;

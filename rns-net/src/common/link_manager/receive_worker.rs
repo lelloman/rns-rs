@@ -543,7 +543,7 @@ mod tests {
     }
     #[test]
     fn receive_worker_lazy_start_failure_and_recovery() {
-        let mut manager = LinkManager::new();
+        let mut manager = LinkManager::unenforced();
         manager
             .ensure_receive_worker_with(|_| panic!("unconfigured manager must stay synchronous"));
         let (wake, _rx) = crate::event::channel();

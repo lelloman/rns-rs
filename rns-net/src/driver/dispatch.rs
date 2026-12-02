@@ -162,7 +162,7 @@ mod hook_injection_tests {
 
     fn driver_with_interface(id: u64) -> (Driver, Arc<Mutex<Vec<Vec<u8>>>>) {
         let (tx, rx) = crate::event::channel();
-        let mut driver = Driver::new(
+        let mut driver = Driver::unenforced(
             super::super::tests::make_transport_config(false),
             rx,
             tx,

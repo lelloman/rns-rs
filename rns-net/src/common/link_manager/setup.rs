@@ -46,6 +46,16 @@ impl LinkManager {
         &self.link_request_costs
     }
 
+    /// A manager that accepts unstamped link requests. Link request stamps
+    /// are enforced by default since upstream e2b846b6; most link tests
+    /// build unstamped requests and are about something else.
+    #[cfg(test)]
+    pub(crate) fn unenforced() -> Self {
+        let manager = Self::new();
+        manager.link_request_costs.set_enforced(false);
+        manager
+    }
+
     /// How many threads verify link proofs (see [`ProofVerifyThreads`]).
     pub(crate) fn set_proof_verify_threads(&mut self, threads: ProofVerifyThreads) {
         self.proof_verify_threads = threads;

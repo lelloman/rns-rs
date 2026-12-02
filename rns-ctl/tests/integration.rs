@@ -163,6 +163,14 @@ fn start_test_server_with_config(
                 &identity.get_private_key().unwrap(),
             )),
             interfaces,
+            // The test nodes have no stamp store, so they announce
+            // unstamped; stamps are enforced by default since upstream
+            // e2b846b6.
+            stamps: rns_net::config::StampsSection {
+                stamps_enforced: false,
+                lr_stamps_enforced: false,
+                ..Default::default()
+            },
             ..NodeConfig::default()
         },
         callbacks,

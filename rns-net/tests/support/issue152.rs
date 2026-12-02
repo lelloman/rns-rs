@@ -7,6 +7,16 @@ use rns_net::interface::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// Stamps are enforced by default since upstream e2b846b6; these nodes
+/// accept the unstamped announces and link requests they exchange.
+fn unenforced_stamps() -> rns_net::config::StampsSection {
+    rns_net::config::StampsSection {
+        stamps_enforced: false,
+        lr_stamps_enforced: false,
+        ..Default::default()
+    }
+}
+
 type SendCompletion<'a> = futures::future::LocalBoxFuture<'a, Result<(), rns_net::LinkSendError>>;
 
 struct PausedTcpFactory {
@@ -171,6 +181,7 @@ fn run_burst(async_api: bool) {
                 ifac: None,
                 discovery: None,
             }],
+            stamps: unenforced_stamps(),
             ..Default::default()
         },
         Box::new(TestCallbacks::new(bob_tx)),
@@ -220,6 +231,7 @@ fn run_burst(async_api: bool) {
                 ifac: None,
                 discovery: None,
             }],
+            stamps: unenforced_stamps(),
             ..Default::default()
         },
         Box::new(TestCallbacks::new(alice_tx)),
