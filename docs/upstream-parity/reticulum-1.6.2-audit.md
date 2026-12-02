@@ -210,7 +210,30 @@ retrieval and signature instructions from 1.6.1 to 1.6.2.
 **Rust applicability:** upstream changelogs are not vendored.
 
 **Proposed handling:** non-runtime. Cross-check every 1.6.2 bullet against
-its source commit in the mapping commit's record (below, once mapped).
+its source commit.
+
+**Changelog cross-check:** the section covers the release from the signed
+`1.6.1` tag (`cff4d03f`) on, so its bullets come from this range and from the
+1.6.1 rgit-2 to rgit-5 records:
+
+| Bullet | Source commit | Record |
+|---|---|---|
+| Enabled enforcement of all network stamps | `e2b846b6` | this audit, commit 5 |
+| Interface discovery stamps now use the same stamp workblock format as network stamps | `077f2eb1` (`InterfaceAnnouncer.WORKBLOCK_EXPAND_ROUNDS`) | this audit, commit 1 |
+| All stamper primitives now default to the same stamp workblock format as network stamps | `077f2eb1` (`RNS.Stamps.WORKBLOCK_EXPAND_ROUNDS`) | this audit, commit 1 |
+| Added throttling and deduplication of timebase-equivalent local announce emissions | `bd1024ff` | [1.6.1 rgit-5](reticulum-1.6.1-rgit-5-audit.md), commit 1 |
+| Added legacy interface discovery stamp format compatibility | `bc848250` | this audit, commit 2 |
+| Added requirement of explicit `static_transport_identity` configuration to allow discoverable interfaces on non-transport instances | `606a1691` | [1.6.1 rgit-3](reticulum-1.6.1-rgit-3-audit.md), commit 1 |
+| Fixed a potential race condition in Resource initialization and registration | `c40791e5` | [1.6.1 rgit-5](reticulum-1.6.1-rgit-5-audit.md), commit 2 |
+
+Commits after the tag that no bullet names: `38e36d44` (stamping link
+requests to destinations without a cost, which the enforcement bullet
+implies but does not state), `5f8e3b3d` (the autoconnect minimum version),
+`67212372` and `49772431` (tests and version) from this range, and
+`f55c0c6e` (security notice), `840eb369` (rngit media conversion input cap)
+and `20bd15cd` (UV-K1 support) from the rgit-2 to rgit-4 records. The
+introduction's claim that legacy stamp format support "will go away in the
+future" matches `bc848250`'s subject (1.6.3). The changelog is not vendored.
 
 ## Integration Plan
 
