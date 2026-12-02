@@ -560,6 +560,24 @@ mod tests {
     }
 
     #[test]
+    fn a_stamp_without_expansion_is_ground_against_the_material_itself() {
+        // Upstream 67212372 (tests/stamps.py test_02 of TestStampWorkblock
+        // and TestStampGeneration): with the primitives' default at 0
+        // rounds since 077f2eb1, a 32-byte material gives a 32-byte,
+        // deterministic workblock, and a stamp generated over it is valid
+        // against it. Here the rounds are always explicit.
+        let material = [0x6du8; 32];
+        let workblock = stamp_workblock(&material, 0);
+        assert_eq!(workblock.len(), 32);
+        assert_eq!(workblock, stamp_workblock(&material, 0));
+        let cost = StampCost::from_whole(4);
+        let (stamp, value) = generate_stamp(&material, cost, 32, 0).unwrap();
+        assert_eq!(stamp.len(), 32);
+        assert!(stamp_valid(&stamp, cost, &workblock));
+        assert_eq!(value, rns_core::stamp::stamp_value(&workblock, &stamp));
+    }
+
+    #[test]
     fn generated_destination_stamp_validates_and_roundtrips() {
         let material = b"destination stamp test material";
         let (stamp, value) = generate_stamp(
