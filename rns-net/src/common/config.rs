@@ -422,12 +422,13 @@ impl Default for ReticulumSection {
 ///
 /// The boolean options can only enable a feature: upstream applies them as
 /// `if value == True: Transport.X = True`, so `no` leaves the built-in
-/// default in place. Costs and values are read as floats (`as_float`, since
+/// default in place. `enforce_stamps` is the exception, a divergence:
+/// `no` turns enforcement off. Costs and values are read as floats (`as_float`, since
 /// upstream 796ef2d4) and clamped to `0..=STAMP_COST_CAP` (`lr_cost` to
 /// `0..=LINK_COST_CAP`). The timeouts are floored at 20 ms.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StampsSection {
-    /// `Transport.STAMPS_ENFORCED`, set by `enforce_stamps`.
+    /// `Transport.STAMPS_ENFORCED`, set or cleared by `enforce_stamps`.
     pub stamps_enforced: bool,
     /// `Transport.LR_STAMPS_ENFORCED`, also set by `enforce_stamps`.
     pub lr_stamps_enforced: bool,

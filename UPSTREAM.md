@@ -23,9 +23,10 @@ eight commits:
 
 - Stamps are enforced by default (`e2b846b6`): announces and path requests
   without a sufficient stamp, and link requests below the destination's
-  link cost, are dropped. As upstream, `[stamps] enforce_stamps = no` cannot
-  turn this off; rns-rs's runtime keys `global.stamps_enforced` and
-  `global.lr_stamps_enforced` can. Link requests to destinations that
+  link cost, are dropped. Unlike upstream, whose config cannot turn this
+  off, rns-rs's `[stamps] enforce_stamps = no` does (a deliberate
+  divergence, see `docs/configuration.md`), as do the runtime keys
+  `global.stamps_enforced` and `global.lr_stamps_enforced`. Link requests to destinations that
   announce no cost are stamped (`38e36d44`).
 - Discovery stamps are ground against the non-expanded workblock
   (`077f2eb1`), and 20-round stamps from older announcers are still

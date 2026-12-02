@@ -1634,21 +1634,41 @@ fn stamps_section_booleans_can_only_enable() {
     // so `no` keeps the built-in default instead of forcing it off.
     let config = parse(
         "[stamps]\n\
-             enforce_stamps = no\n\
              stamp_destinations = False\n\
              stamp_prs = off\n\
              always_stamp_lrs = 0\n",
     )
     .unwrap();
     assert_eq!(config.stamps, StampsSection::default());
-    // With enforcement on by default since e2b846b6, `enforce_stamps = no`
-    // leaves it on, as in Reticulum.py, and since 38e36d44 so does
-    // `always_stamp_lrs = 0`.
-    assert!(config.stamps.stamps_enforced);
-    assert!(config.stamps.lr_stamps_enforced);
+    // With link request stamping on by default since 38e36d44,
+    // `always_stamp_lrs = 0` leaves it on, as in Reticulum.py.
     assert!(config.stamps.always_stamp_lrs);
     assert!(parse("[stamps]\nstamp_prs = maybe\n").is_err());
     assert!(parse("[stamps]\nenforce_stamps = 2\n").is_err());
+}
+
+#[test]
+fn enforce_stamps_no_turns_enforcement_off() {
+    // A divergence: upstream's `enforce_stamps = no` leaves enforcement on,
+    // the default since e2b846b6; rns-rs turns both kinds off.
+    for value in ["no", "False", "off", "0"] {
+        let config = parse(&format!("[stamps]\nenforce_stamps = {value}\n")).unwrap();
+        assert!(!config.stamps.stamps_enforced, "{value}");
+        assert!(!config.stamps.lr_stamps_enforced, "{value}");
+        assert_eq!(
+            config.stamps,
+            StampsSection {
+                stamps_enforced: false,
+                lr_stamps_enforced: false,
+                ..StampsSection::default()
+            }
+        );
+    }
+    let config = parse("[stamps]\nenforce_stamps = yes\n").unwrap();
+    assert!(config.stamps.stamps_enforced);
+    assert!(config.stamps.lr_stamps_enforced);
+    let config = parse("[stamps]\ndestination_cost = 8\n").unwrap();
+    assert!(config.stamps.stamps_enforced);
 }
 
 #[test]

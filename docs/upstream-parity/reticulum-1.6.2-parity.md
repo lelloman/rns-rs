@@ -28,7 +28,7 @@ carrying an `Upstream-Commit` trailer: 5 Integrated, 3 Non-runtime.
 
 | Area | Upstream commits | Final handling |
 |---|---|---|
-| Stamp enforcement | 2 (`e2b846b6`, `38e36d44`) | Integrated (`57ad188b`, `13022d59`): `STAMPS_ENFORCED`, `LR_STAMPS_ENFORCED` and `ALWAYS_STAMP_LRS` default on. As upstream, the config file can only enable them; the runtime keys can turn them off. Follow-ups without a trailer: `269bfc48` (remote management applies `[stamps]`), `a52c22e9` (discovery announces carry the destination stamp), `99d9d69e` (interop harnesses), `b5055c32` (CI pins). |
+| Stamp enforcement | 2 (`e2b846b6`, `38e36d44`) | Integrated (`57ad188b`, `13022d59`): `STAMPS_ENFORCED`, `LR_STAMPS_ENFORCED` and `ALWAYS_STAMP_LRS` default on. As upstream, the config file can only enable `always_stamp_lrs`; `enforce_stamps = no` turning enforcement off is a later divergence (see the caveats), and the runtime keys turn either off. Follow-ups without a trailer: `269bfc48` (remote management applies `[stamps]`), `a52c22e9` (discovery announces carry the destination stamp), `99d9d69e` (interop harnesses), `b5055c32` (CI pins). |
 | Discovery stamps | 2 (`077f2eb1`, `bc848250`) | Integrated (`87ef4ebe`, `0a59ccfa`): discovery stamps are ground against the non-expanded workblock, and 20-round stamps are still accepted, valued against their own workblock, until upstream drops the fallback. |
 | Interface discovery | 1 (`5f8e3b3d`) | Integrated (`129ca56e`): `RNS` announcers below 1.6.1 are no longer auto-connected. |
 | Tests, version, changelog | 3 (`67212372`, `49772431`, `b572537e`) | Non-runtime (`f2075037`, `ef9bb446`, `e5cd70f3`): a non-expanded stamp regression; the fixture generators assert 1.6.2 and reproduce every fixture byte for byte; the changelog cross-check is in the audit. |
@@ -40,7 +40,7 @@ carrying an `Upstream-Commit` trailer: 5 Integrated, 3 Non-runtime.
 | Wire and crypto | Formats unchanged. Discovery stamps keep their size and place and are ground against a different workblock; both workblocks are accepted. Discovery announces now carry the announce stamp extension, as upstream's have since 1.6.1. |
 | Transport and interfaces | A default engine drops unstamped announces and path requests; the driver stamps link requests to destinations without a cost; the autoconnect pool's version boundary is 1.6.0 rejected, 1.6.1 accepted. |
 | Links, channels, and resources | Link requests are stamped and enforced by default; workspace suites with test-only unenforced constructors for tests not about stamps. |
-| Utilities and APIs | `[stamps]` defaults follow the constants; `enforce_stamps = no` keeps enforcement on, as upstream; `global.stamps_enforced`, `global.lr_stamps_enforced` and `global.always_stamp_link_requests` turn it off at runtime. Documented in `docs/configuration.md`. |
+| Utilities and APIs | `[stamps]` defaults follow the constants; `enforce_stamps = no` turns enforcement off, a divergence added after acceptance (upstream keeps it on); `global.stamps_enforced`, `global.lr_stamps_enforced` and `global.always_stamp_link_requests` turn it off at runtime. Documented in `docs/configuration.md`. |
 | Live interop | Exact-target Python interop at `b572537e` passed in all three engines, with the direct-link, utility, rnsd, placeholder, rnodeconf and rns-git suites, and the same suite passed at `c40791e5` (see the audit). |
 
 ## Acceptance Record
@@ -63,8 +63,11 @@ audit's acceptance record for details.
 
 - Deployed nodes drop unstamped announces, path requests and link requests,
   as 1.6.2 Python nodes do. Peers on Python 1.6.0 or earlier, which do not
-  stamp by default, are cut off unless the node turns enforcement off with
-  the runtime keys; the config file cannot.
+  stamp by default, are cut off unless the node turns enforcement off.
+  Accepted divergence (after acceptance, 2026-12-02): `[stamps]
+  enforce_stamps = no` turns it off from the config, which upstream's
+  cannot; the runtime keys also can. An enforcing vps-us relayed about 90%
+  fewer links than with enforcement off.
 - Receivers before 1.6.0 do not remove the stamp from announce app data, so
   they cannot read stamped discovery announces, from rns-rs or upstream.
 - CI's interop matrix keeps only the signed 1.6.1 tag commit `cff4d03f`;
