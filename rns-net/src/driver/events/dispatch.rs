@@ -349,6 +349,7 @@ impl Driver {
             return;
         }
         self.emit_builtin_announce_for(dest_hash, time::now());
+        self.send_stamp_waiting_discovery_announce(dest_hash, time::now());
         self.send_stamp_waiting_path_responses(dest_hash);
     }
 

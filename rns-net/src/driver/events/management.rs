@@ -48,7 +48,7 @@ impl Driver {
     /// interface discovery announce for `interface_name`. With `gated`, the
     /// timebase gate of `Destination.announce` applies first; the deferred
     /// retry has already passed it.
-    pub(super) fn send_discovery_announce(
+    pub(crate) fn send_discovery_announce(
         &mut self,
         interface_name: String,
         app_data: Vec<u8>,
@@ -89,6 +89,54 @@ impl Driver {
             }
         }
         let name_hash = self.discovery.name_hash;
+        // With `STAMP_DESTINATIONS` the announce carries the discovery
+        // destination's stamp, as `Destination.announce` adds it; without a
+        // persisted one the stamper grinds it first.
+        let mut app_data = app_data;
+        if self.stamps.stamp_destinations.load(Ordering::Relaxed) {
+            let Some(store) = self.stamps.stamper.stamp_store() else {
+                log::debug!("No stamp store, discovery announce emission cancelled");
+                return;
+            };
+            let Some(public_key) = identity.get_public_key() else {
+                return;
+            };
+            let destination = crate::destination::Destination::single_in(
+                crate::discovery::APP_NAME,
+                &["discovery", "interface"],
+                rns_core::types::IdentityHash(*identity_hash),
+            );
+            let material =
+                rns_core::stamp::destination_stamp_material(&disc_dest, &public_key, &name_hash);
+            let target = self
+                .stamps
+                .stamper
+                .targets()
+                .destination_target(&destination);
+            match store.load(&disc_dest, &material, target) {
+                Some((stamp, _value)) => {
+                    let link_cost = self.link_manager.link_request_costs().get(&disc_dest);
+                    app_data.extend_from_slice(&rns_core::stamp::announce_ext_payload(
+                        &stamp, 0, link_cost,
+                    ));
+                }
+                None => {
+                    let Some(identity_prv_key) = identity.get_private_key() else {
+                        return;
+                    };
+                    let job = crate::stamper::DestinationStampJob {
+                        dest: destination,
+                        identity_prv_key,
+                    };
+                    if self.stamps.stamper.enqueue_destination_stamp(job).is_err() {
+                        log::debug!("Stamp queue full, dropping discovery announce");
+                        return;
+                    }
+                    self.discovery.stamp_waiting = Some((disc_dest, interface_name, app_data));
+                    return;
+                }
+            }
+        }
         let random_hash = crate::common::management::announce_random_blob(&mut self.rng, now);
         self.event_tx
             .announce_timebases()
@@ -364,6 +412,18 @@ impl Driver {
 
     /// Send the announce of the built-in destination whose stamp the
     /// stamper just persisted.
+    /// The stamper persisted `dest_hash`'s stamp: send the discovery
+    /// announce waiting for it, as upstream's stamper calls `_announce`,
+    /// past the timebase gate.
+    pub(super) fn send_stamp_waiting_discovery_announce(&mut self, dest_hash: [u8; 16], now: f64) {
+        if !matches!(&self.discovery.stamp_waiting, Some((waiting, ..)) if *waiting == dest_hash) {
+            return;
+        }
+        if let Some((_, interface_name, app_data)) = self.discovery.stamp_waiting.take() {
+            self.send_discovery_announce(interface_name, app_data, now, false);
+        }
+    }
+
     pub(super) fn emit_builtin_announce_for(&mut self, dest_hash: [u8; 16], now: f64) {
         if let Some(destination) = self.enabled_builtin_destination(&dest_hash) {
             let raw = self.build_builtin_announce(destination, now, false);

@@ -21,6 +21,11 @@ pub(crate) struct InterfaceDiscovery {
     pub(crate) sources: Vec<[u8; 16]>,
     /// Announcer for discoverable interfaces (None if nothing to announce).
     pub(crate) announcer: Option<crate::discovery::InterfaceAnnouncer>,
+    /// The discovery announce waiting for its destination stamp: the
+    /// discovery destination, the interface and the app data. As upstream
+    /// keys a queued stamped announce on its destination, a newer one
+    /// replaces it.
+    pub(crate) stamp_waiting: Option<([u8; 16], String, Vec<u8>)>,
     /// Explicit mode for interfaces created from discovery announces.
     pub(crate) autoconnect_mode: Option<u8>,
     /// Gravity for interfaces created from discovery announces.
@@ -50,6 +55,7 @@ impl InterfaceDiscovery {
             name_hash,
             sources: Vec::new(),
             announcer: None,
+            stamp_waiting: None,
             autoconnect_mode: None,
             autoconnect_gravity: 0,
             autoconnect_announces_to_internal: None,

@@ -7876,6 +7876,12 @@ fn first_discovery_announce(
         .insert(InterfaceId(1), make_entry(1, Box::new(writer), true));
     driver.transport_identity = Some(transport_identity);
     driver.network_identity = network_identity;
+    // The payload is what these tests read; the destination stamp is
+    // covered by `stamped_discovery_announces_wait_for_their_destination_stamp`.
+    driver
+        .stamps
+        .stamp_destinations
+        .store(false, Ordering::Relaxed);
     let announcer = driver.new_interface_announcer(
         identity_hash,
         vec![crate::discovery::DiscoverableInterface {
@@ -7973,6 +7979,71 @@ fn discovery_announces_come_from_the_network_identity() {
     assert_eq!(discovered.transport_id, transport_hash);
     assert_eq!(discovered.network_id, network_hash);
     assert!(parse(None).is_none());
+}
+
+/// Upstream's `InterfaceAnnouncer` announces through
+/// `Destination.announce`, so with `STAMP_DESTINATIONS` a discovery
+/// announce carries the discovery destination's stamp: the first waits for
+/// the stamper, and the next goes out at once with the persisted stamp.
+/// Since 1.6.2 (e2b846b6) an enforcing node drops it without one.
+#[test]
+fn stamped_discovery_announces_wait_for_their_destination_stamp() {
+    let (tx, rx) = event::channel();
+    let (mut driver, sent) = rediscovery_driver(tx.clone(), rx, true);
+    let identity = Identity::new(&mut OsRng);
+    let identity_hash = *identity.hash();
+    driver.transport_identity = Some(identity);
+    driver
+        .stamps
+        .stamp_destinations
+        .store(true, Ordering::Relaxed);
+    let dir = tempfile::tempdir().unwrap();
+    driver
+        .stamps
+        .stamper
+        .set_stamp_store(Some(crate::stamps::DestinationStampStore::new(dir.path())));
+    let disc_dest = rns_core::destination::destination_hash(
+        crate::discovery::APP_NAME,
+        &["discovery", "interface"],
+        Some(&identity_hash),
+    );
+    let discovery_app_data = b"discovery payload".to_vec();
+
+    // No stamp yet: nothing goes out until the stamper has ground it.
+    driver.send_discovery_announce(
+        "public".into(),
+        discovery_app_data.clone(),
+        time::now(),
+        true,
+    );
+    driver.flush_writers();
+    assert!(sent_builtin_announces(&sent[0].lock().unwrap(), &disc_dest).is_empty());
+    assert!(driver.discovery.stamp_waiting.is_some());
+
+    shutdown_after(tx, Duration::from_secs(2));
+    driver.run();
+    driver.flush_writers();
+    let mut announces = sent_builtin_announces(&sent[0].lock().unwrap(), &disc_dest);
+    assert_eq!(announces.len(), 1);
+    assert_eq!(
+        announces[0].apply_stamp(&disc_dest, StampCost::from_whole(6)),
+        rns_core::announce::AnnounceStampStatus::Valid
+    );
+    // The receiver reads the discovery payload with the stamp removed.
+    assert_eq!(
+        announces[0].app_data.as_deref(),
+        Some(&discovery_app_data[..])
+    );
+    assert!(driver.discovery.stamp_waiting.is_none());
+
+    // With the stamp persisted, the next announce goes out at once.
+    sent[0].lock().unwrap().clear();
+    driver.send_discovery_announce("public".into(), discovery_app_data, time::now(), false);
+    driver.flush_writers();
+    assert_eq!(
+        sent_builtin_announces(&sent[0].lock().unwrap(), &disc_dest).len(),
+        1
+    );
 }
 
 #[test]

@@ -179,6 +179,14 @@ even when their selected mode would normally block that direction. These
 settings apply to auto-connected interfaces under either policy, not to
 configured interfaces.
 
+With `stamp_destinations` on, the default since Reticulum 1.6.1, a
+discovery announce also carries the discovery destination's announce stamp,
+as upstream's `InterfaceAnnouncer` announces through `Destination.announce`;
+the first one waits for the stamper. Nodes that enforce stamps, the default
+since 1.6.2, drop discovery announces without one. Receivers before 1.6.0 do
+not remove the stamp from the app data, so they cannot read stamped discovery
+announces, from rns-rs or from upstream.
+
 Discovery announces carry the announce and path request stamp costs the
 interface requires (its `destination_cost` and `pr_cost`, or the `[stamps]`
 defaults), as upstream does since `9b464382`. A discovered interface is only
