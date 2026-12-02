@@ -7526,13 +7526,20 @@ share_instance = No
         ),
         "hub",
     );
-    // The node whose Backbone interface is discovered.
+    // The node whose Backbone interface is discovered. Its discovery
+    // announce waits for the discovery destination's stamp: grinding the
+    // default 25 in a debug build on a loaded runner can outlast the
+    // auto-connect wait below, so it grinds a cheap one, and the client
+    // takes that as a valid stamp and strips it from the app data.
     let (target, _target_dir) = start(
         format!(
             r#"
 [reticulum]
 enable_transport = Yes
 share_instance = No
+
+[stamps]
+destination_value = {MANAGED_STAMP_COST}
 
 [interfaces]
   [[Upstream AC Target]]
@@ -7563,6 +7570,9 @@ share_instance = No
 discover_interfaces = Yes
 required_discovery_value = 8
 autoconnect_discovered_interfaces = 1
+
+[stamps]
+destination_cost = {MANAGED_STAMP_COST}
 
 [interfaces]
   [[Bootstrap Link]]
