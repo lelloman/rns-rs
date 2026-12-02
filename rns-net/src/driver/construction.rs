@@ -3,12 +3,14 @@
 use super::*;
 
 impl Driver {
-    /// A driver that accepts unstamped announces, path requests and link
-    /// requests, as most driver tests build them. Stamps are enforced by
-    /// default since upstream e2b846b6; the startup defaults the runtime
-    /// configuration reports follow.
+    /// A driver with the stamp defaults before 1.6.2, which most driver
+    /// tests are written for: it accepts unstamped announces, path requests
+    /// and link requests (enforced by default since upstream e2b846b6), and
+    /// stamps only link requests to destinations that announced a cost
+    /// (`ALWAYS_STAMP_LRS`, on since 38e36d44). The startup defaults the
+    /// runtime configuration reports follow.
     #[cfg(test)]
-    pub(crate) fn unenforced(
+    pub(crate) fn relaxed_stamps(
         config: TransportConfig,
         rx: EventReceiver,
         tx: crate::event::EventSender,
@@ -17,8 +19,10 @@ impl Driver {
         let mut driver = Self::new(config, rx, tx, callbacks);
         driver.set_stamps_enforced(false);
         driver.link_manager.link_request_costs().set_enforced(false);
+        driver.stamps.settings.always_stamp_lrs = false;
         driver.runtime_config.defaults.stamps_enforced = false;
         driver.runtime_config.defaults.lr_stamps_enforced = false;
+        driver.runtime_config.defaults.always_stamp_link_requests = false;
         driver
     }
 

@@ -223,7 +223,7 @@ pub(crate) fn new_test_driver() -> Driver {
     let transport_config = make_transport_config(false);
     let (callbacks, _, _, _, _, _) = MockCallbacks::new();
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(transport_config, rx, tx, Box::new(callbacks));
+    let mut driver = Driver::relaxed_stamps(transport_config, rx, tx, Box::new(callbacks));
     driver.set_tick_interval_handle(Arc::new(AtomicU64::new(1000)));
     driver
 }
@@ -500,7 +500,7 @@ fn dispatch_remote_identified_closes_blackholed_link() {
     let transport_config = make_transport_config(false);
     let (callbacks, _established, closed, identified) = MockCallbacks::with_link_tracking();
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(transport_config, rx, tx, Box::new(callbacks));
+    let mut driver = Driver::relaxed_stamps(transport_config, rx, tx, Box::new(callbacks));
     driver.set_tick_interval_handle(Arc::new(AtomicU64::new(1000)));
 
     let mut rng = rns_crypto::OsRng;
@@ -2265,7 +2265,7 @@ fn confirmed_outbound_fanout_waits_for_all_interfaces_and_reports_partial_failur
         let (tx, rx) = event::channel_with_capacity(1);
         let (cbs, ..) = MockCallbacks::new();
         let mut driver =
-            Driver::unenforced(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
+            Driver::relaxed_stamps(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
         let first = Arc::new(Mutex::new(Vec::new()));
         let second = Arc::new(Mutex::new(Vec::new()));
         for (id, held) in [(1, first.clone()), (2, second.clone())] {
@@ -2334,7 +2334,8 @@ fn driver_validates_and_routes_mismatched_lrproof_using_known_identity() {
 
     let (callbacks, _, _, _, _, _) = MockCallbacks::new();
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
     driver.set_tick_interval_handle(Arc::new(AtomicU64::new(1000)));
     for id in [1, 2] {
         driver.engine.register_interface(make_interface_info(id));
@@ -2543,7 +2544,7 @@ fn build_announce_packet(identity: &Identity) -> Vec<u8> {
 fn malformed_inbound_frame_does_not_block_later_valid_frame() {
     let (tx, rx) = event::channel();
     let (cbs, announces, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -2608,7 +2609,7 @@ fn malformed_inbound_frame_does_not_block_later_valid_frame() {
 fn queued_startup_events_register_dynamic_interface_before_frame() {
     let (tx, rx) = event::channel();
     let (cbs, announces, _, _, iface_ups, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -2671,7 +2672,7 @@ fn queued_startup_events_register_dynamic_interface_before_frame() {
 fn dispatch_send() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -2835,7 +2836,7 @@ fn missing_attached_interface_does_not_fall_back_to_other_interfaces() {
 fn dispatch_broadcast() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -2889,7 +2890,7 @@ fn dispatch_broadcast() {
 fn dispatch_broadcast_exclude() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -2943,7 +2944,7 @@ fn dispatch_broadcast_exclude() {
 fn tick_event() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: true,
             identity_hash: Some([0x42; 16]),
@@ -2990,7 +2991,7 @@ fn tick_event() {
 fn shutdown_event() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3056,7 +3057,7 @@ fn graceful_shutdown_voids_async_announce_and_receipt_state() {
 fn begin_drain_updates_driver_status() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3113,7 +3114,7 @@ fn begin_drain_updates_driver_status() {
 fn begin_drain_with_pending_link_reports_incomplete_status() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3168,7 +3169,7 @@ fn begin_drain_with_pending_link_reports_incomplete_status() {
 fn begin_drain_with_queued_writer_frames_reports_incomplete_status() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3262,7 +3263,7 @@ fn begin_drain_with_queued_writer_frames_reports_incomplete_status() {
 fn enforce_drain_deadline_tears_down_remaining_links() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3316,7 +3317,7 @@ fn enforce_drain_deadline_tears_down_remaining_links() {
 fn begin_drain_with_holepunch_session_reports_incomplete_status_and_deadline_aborts_it() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3387,7 +3388,7 @@ fn begin_drain_event_is_processed_by_run_loop() {
     let (tx, rx) = event::channel();
     let tx_query = tx.clone();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3439,7 +3440,7 @@ fn begin_drain_event_is_processed_by_run_loop() {
 fn send_channel_message_returns_error_while_draining() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3492,7 +3493,7 @@ fn send_channel_message_returns_error_while_draining() {
 fn send_outbound_is_ignored_while_draining() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3550,7 +3551,7 @@ fn send_outbound_is_ignored_while_draining() {
 fn request_path_is_ignored_while_draining() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3604,7 +3605,7 @@ fn request_path_is_ignored_while_draining() {
 fn create_link_returns_zero_link_id_while_draining() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3655,7 +3656,7 @@ fn create_link_returns_zero_link_id_while_draining() {
 fn announce_callback() {
     let (tx, rx) = event::channel();
     let (cbs, announces, paths, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3717,7 +3718,7 @@ fn announce_callback() {
 fn dispatch_skips_offline_interface() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3779,7 +3780,7 @@ fn dispatch_skips_offline_interface() {
 fn interface_up_refreshes_writer() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -3849,7 +3850,7 @@ fn dynamic_interface_register() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, iface_ups, _) = MockCallbacks::new();
     let mut driver =
-        Driver::unenforced(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
 
     let info = make_interface_info(100);
     let (writer, sent) = MockWriter::new();
@@ -3889,7 +3890,8 @@ fn dynamic_interface_register() {
 fn dynamic_interface_inherits_parent_announce_cap() {
     let (callbacks, ..) = MockCallbacks::new();
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
 
     let (writer, _) = MockWriter::new();
     let mut parent = make_entry(10, Box::new(writer), true);
@@ -3932,7 +3934,8 @@ fn dynamic_interface_inherits_parent_announce_cap() {
 fn dynamic_burst_counts_are_scoped_to_parent_and_cleaned_on_disconnect() {
     let (callbacks, ..) = MockCallbacks::new();
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
     for parent_id in [10, 20] {
         let (writer, _) = MockWriter::new();
         let mut parent = make_entry(parent_id, Box::new(writer), true);
@@ -4052,7 +4055,8 @@ fn removed_dynamic_interface_starts_tunnel_reconnect_window() {
 fn dynamic_interface_applies_transport_announce_rate_defaults() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx.clone(), Box::new(cbs));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx.clone(), Box::new(cbs));
     driver.set_announce_rate_defaults(AnnounceRateDefaults {
         target: Some(7200.0),
         penalty: 15.0,
@@ -4080,7 +4084,8 @@ fn dynamic_interface_applies_transport_announce_rate_defaults() {
 fn dynamic_interface_keeps_explicit_announce_rate_values() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx.clone(), Box::new(cbs));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx.clone(), Box::new(cbs));
     driver.set_announce_rate_defaults(AnnounceRateDefaults {
         target: Some(7200.0),
         penalty: 15.0,
@@ -4112,7 +4117,7 @@ fn dynamic_interface_skips_announce_rate_defaults_without_transport() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
     let mut driver =
-        Driver::unenforced(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
     driver.set_announce_rate_defaults(AnnounceRateDefaults {
         target: Some(7200.0),
         penalty: 15.0,
@@ -4140,7 +4145,8 @@ fn dynamic_interface_skips_announce_rate_defaults_without_transport() {
 fn dynamic_interface_applies_transport_ingress_control_defaults() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx.clone(), Box::new(cbs));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx.clone(), Box::new(cbs));
     let mut defaults = rns_core::transport::types::IngressControlConfig::enabled();
     defaults.max_held_announces = 17;
     defaults.burst_hold = 1.5;
@@ -4184,7 +4190,8 @@ fn dynamic_interface_applies_transport_ingress_control_defaults() {
 fn dynamic_interface_keeps_explicit_ingress_control_values() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx.clone(), Box::new(cbs));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx.clone(), Box::new(cbs));
     let mut defaults = rns_core::transport::types::IngressControlConfig::enabled();
     defaults.burst_hold = 1.5;
     defaults.pr_burst_freq = 5.5;
@@ -4215,7 +4222,7 @@ fn dynamic_interface_skips_ingress_control_defaults_without_transport() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
     let mut driver =
-        Driver::unenforced(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
     let mut defaults = rns_core::transport::types::IngressControlConfig::enabled();
     defaults.burst_hold = 1.5;
     defaults.egress_enabled = true;
@@ -4241,7 +4248,7 @@ fn dynamic_interface_skips_ingress_control_defaults_without_transport() {
 fn dynamic_interface_deregister() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, iface_downs) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -4307,7 +4314,7 @@ fn dynamic_interface_deregister() {
 fn send_wouldblock_is_backed_off_between_dispatches() {
     let (tx, rx) = event::channel();
     let (cbs, ..) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -4365,7 +4372,7 @@ fn send_wouldblock_is_backed_off_between_dispatches() {
 fn interface_callbacks_fire() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, iface_ups, iface_downs) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -4422,7 +4429,7 @@ fn interface_callbacks_fire() {
 fn frame_updates_rx_stats() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -5982,7 +5989,8 @@ fn held_announces_full_drop_is_filtered_inbound() {
 fn duplicate_and_in_flight_path_requests_are_filtered_inbound() {
     let (tx, rx) = event::channel();
     let (callbacks, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
     register_test_generic_interface(&mut driver, 1, "requests");
     let request = |driver: &Driver, transport_id: u8, tag: u8| {
         let mut data = vec![0xDB; 16];
@@ -6094,7 +6102,7 @@ fn ifac_flag_without_ifac_counts_an_ifac_violation() {
 fn send_updates_tx_stats() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -6146,7 +6154,7 @@ fn send_updates_tx_stats() {
 fn broadcast_updates_tx_stats() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -6202,7 +6210,7 @@ fn broadcast_updates_tx_stats() {
 fn query_interface_stats() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: true,
             identity_hash: Some([0x42; 16]),
@@ -6455,7 +6463,7 @@ fn traffic_sampler_reports_current_window_and_resets_idle_rates() {
 fn query_path_table() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -6556,7 +6564,7 @@ fn query_path_table() {
 fn query_drop_path() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -6625,7 +6633,7 @@ fn query_drop_path() {
 fn send_outbound_event() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -6689,7 +6697,7 @@ fn send_outbound_event() {
 fn register_destination_and_deliver() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, deliveries, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -6760,7 +6768,7 @@ fn register_destination_and_deliver() {
 fn query_transport_identity() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: true,
             identity_hash: Some([0xAA; 16]),
@@ -6808,7 +6816,7 @@ fn query_transport_identity() {
 fn query_link_count() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -6861,7 +6869,7 @@ fn query_link_count() {
 fn query_rate_table() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -6907,7 +6915,7 @@ fn query_rate_table() {
 fn query_next_hop() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -6989,7 +6997,7 @@ fn query_next_hop_of_an_own_destination_is_the_transport_identity() {
 fn query_next_hop_if_name() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7039,7 +7047,7 @@ fn query_next_hop_if_name() {
 fn query_drop_all_via() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7091,7 +7099,7 @@ fn query_drop_all_via() {
 fn query_drop_announce_queues() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7141,7 +7149,7 @@ fn query_drop_announce_queues() {
 fn register_link_dest_event() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7202,7 +7210,7 @@ fn register_link_dest_event() {
 fn create_link_event() {
     let (tx, rx) = event::channel();
     let (cbs, _link_established, _, _) = MockCallbacks::with_link_tracking();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7268,7 +7276,7 @@ fn create_link_event() {
 fn create_link_uses_known_destination_interface_without_path() {
     let (tx, rx) = event::channel();
     let (cbs, _link_established, _, _) = MockCallbacks::with_link_tracking();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7347,7 +7355,7 @@ fn create_link_uses_known_destination_interface_without_path() {
 fn create_link_ignores_sentinel_known_destination_interface() {
     let (tx, rx) = event::channel();
     let (cbs, _link_established, _, _) = MockCallbacks::with_link_tracking();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7425,7 +7433,7 @@ fn deliver_local_routes_to_link_manager() {
     // the link manager instead of the callbacks.
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7538,7 +7546,7 @@ fn stale_link_interface_arrival_releases_packet_hash_for_current_route() {
 fn shutdown_tears_down_pending_link() {
     let (tx, rx) = event::channel();
     let (cbs, _, link_closed, _) = MockCallbacks::with_link_tracking();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7597,7 +7605,7 @@ fn shutdown_tears_down_pending_link() {
 fn shutdown_tears_down_active_link() {
     let (tx, rx) = event::channel();
     let (cbs, _, link_closed, _) = MockCallbacks::with_link_tracking();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7651,7 +7659,7 @@ fn shutdown_tears_down_active_link() {
 fn link_count_includes_link_manager() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7711,7 +7719,7 @@ fn link_count_includes_link_manager() {
 fn register_request_handler_event() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -7762,7 +7770,7 @@ fn management_announces_emitted_after_delay() {
     let (cbs, _announces, _, _, _, _) = MockCallbacks::new();
     let identity = Identity::new(&mut OsRng);
     let identity_hash = *identity.hash();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: true,
             identity_hash: Some(identity_hash),
@@ -7831,7 +7839,7 @@ fn first_discovery_announce(
     let (tx, rx) = event::channel();
     let (cbs, _announces, _, _, _, _) = MockCallbacks::new();
     let identity_hash = *transport_identity.hash();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: true,
             identity_hash: Some(identity_hash),
@@ -7990,14 +7998,14 @@ fn runtime_config_list_contains_global_keys() {
 #[test]
 fn runtime_config_stamp_flags_default_as_upstream_and_apply_to_engine_and_shared_flag() {
     let mut driver = new_default_driver();
-    // Upstream 51fa8413 stamps announces and path requests by default, and
-    // e2b846b6 enforces stamps.
+    // Upstream 51fa8413 stamps announces and path requests by default,
+    // e2b846b6 enforces stamps and 38e36d44 stamps every link request.
     let defaults = [
         ("global.stamp_destinations", true),
         ("global.stamp_path_requests", true),
         ("global.stamps_enforced", true),
         ("global.lr_stamps_enforced", true),
-        ("global.always_stamp_link_requests", false),
+        ("global.always_stamp_link_requests", true),
     ];
     for (key, default) in defaults {
         let QueryResponse::RuntimeConfigEntry(Some(entry)) =
@@ -8214,7 +8222,8 @@ fn direct_connect_policy_is_identity_aware_and_ask_app_calls_once() {
         accept: true,
     };
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(false), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx, Box::new(callbacks));
     let link = [0x11; 16];
     let identity = [0x22; 16];
 
@@ -8236,7 +8245,8 @@ fn direct_connect_policy_is_identity_aware_and_ask_app_calls_once() {
         accept: false,
     };
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(false), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx, Box::new(callbacks));
     assert!(!driver.authorize_direct_connect(HolePunchPolicy::AskApp, link, None));
     assert_eq!(
         proposals.lock().unwrap().as_slice(),
@@ -8252,7 +8262,8 @@ fn allowlisted_identity_is_accepted_whatever_the_policy() {
         accept: false,
     };
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(false), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx, Box::new(callbacks));
     let link = [0x11; 16];
     let friend = [0x22; 16];
     let stranger = [0x33; 16];
@@ -8283,7 +8294,8 @@ fn malformed_direct_connect_proposal_does_not_call_application() {
         accept: true,
     };
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(false), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx, Box::new(callbacks));
     assert_eq!(
         driver.authorize_direct_connect_proposal(
             HolePunchPolicy::AskApp,
@@ -9725,7 +9737,7 @@ fn runtime_config_sets_provider_bridge_values() {
 fn disabled_interface_drops_ingress_and_egress() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -9806,7 +9818,7 @@ fn management_announces_not_emitted_when_disabled() {
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
     let identity = Identity::new(&mut OsRng);
     let identity_hash = *identity.hash();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: true,
             identity_hash: Some(identity_hash),
@@ -9865,7 +9877,7 @@ fn management_announces_not_emitted_before_delay() {
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
     let identity = Identity::new(&mut OsRng);
     let identity_hash = *identity.hash();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: true,
             identity_hash: Some(identity_hash),
@@ -9970,7 +9982,7 @@ fn announce_stamp_is_stored_and_recalled() {
 fn announce_received_populates_known_destinations() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10044,7 +10056,7 @@ fn announce_received_populates_known_destinations() {
 fn known_destinations_cleanup_respects_ttl() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10218,7 +10230,7 @@ fn incremental_cleanup_does_not_remove_destinations_added_mid_pass() {
 fn known_destinations_cleanup_prunes_ratchets_to_surviving_destinations() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10402,7 +10414,7 @@ fn known_destinations_cap_update_existing_entry_does_not_evict() {
 fn known_destinations_cleanup_enforces_cap() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10476,7 +10488,7 @@ fn recall_identity_marks_known_destination_used() {
 fn retained_known_destination_survives_cleanup() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10563,7 +10575,7 @@ fn retain_identity_returns_false_when_no_known_destination_matches() {
 fn used_known_destination_cleanup_uses_last_used_time() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10621,7 +10633,7 @@ fn used_known_destination_cleanup_uses_last_used_time() {
 fn query_has_path() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10704,7 +10716,7 @@ fn query_has_path() {
 fn query_hops_to() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10770,7 +10782,7 @@ fn query_hops_to() {
 fn query_recall_identity() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10860,7 +10872,7 @@ fn query_recall_identity() {
 fn request_path_sends_packet() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -10930,7 +10942,7 @@ fn recursive_path_request_does_not_reach_offline_interface_writer() {
     let (callbacks, _, _, _, _, _) = MockCallbacks::new();
     let mut config = make_transport_config(true);
     config.identity_hash = Some([0x42; 16]);
-    let mut driver = Driver::unenforced(config, rx, tx, Box::new(callbacks));
+    let mut driver = Driver::relaxed_stamps(config, rx, tx, Box::new(callbacks));
     unstamped(&mut driver);
 
     let mut ingress = make_interface_info(1);
@@ -10982,7 +10994,7 @@ fn recursive_path_request_is_late_limited_before_interface_send() {
     let (callbacks, _, _, _, _, _) = MockCallbacks::new();
     let mut config = make_transport_config(true);
     config.identity_hash = Some([0x42; 16]);
-    let mut driver = Driver::unenforced(config, rx, tx, Box::new(callbacks));
+    let mut driver = Driver::relaxed_stamps(config, rx, tx, Box::new(callbacks));
 
     let mut ingress = make_interface_info(1);
     ingress.recursive_prs = true;
@@ -11026,7 +11038,8 @@ fn recursive_path_request_is_late_limited_before_interface_send() {
 fn queued_ingress_limited_path_request_remains_suppressed_during_dispatch() {
     let (tx, rx) = event::channel();
     let (callbacks, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
 
     let mut ingress = make_interface_info(1);
     ingress.recursive_prs = true;
@@ -11083,7 +11096,8 @@ fn queued_ingress_limited_path_request_remains_suppressed_during_dispatch() {
 fn duplicate_path_request_is_not_counted_as_new_ingress() {
     let (tx, rx) = event::channel();
     let (callbacks, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
     driver.engine.register_interface(make_interface_info(1));
 
     let (writer, _) = MockWriter::new();
@@ -11136,7 +11150,7 @@ fn duplicate_path_request_is_not_counted_as_new_ingress() {
 fn request_path_includes_transport_id() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: true,
             identity_hash: Some([0xBB; 16]),
@@ -11211,7 +11225,7 @@ fn request_path_includes_transport_id() {
 fn path_request_dest_registered() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let driver = Driver::unenforced(
+    let driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -11257,7 +11271,7 @@ fn path_request_dest_registered() {
 fn register_proof_strategy_event() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -11310,7 +11324,7 @@ fn register_proof_strategy_event() {
 fn register_proof_strategy_prove_none_no_identity() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -11360,7 +11374,7 @@ fn register_proof_strategy_prove_none_no_identity() {
 fn send_outbound_tracks_sent_packets() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -11421,7 +11435,7 @@ fn send_outbound_tracks_sent_packets() {
 fn prove_all_generates_proof_on_delivery() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, deliveries, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -11513,7 +11527,7 @@ fn prove_all_generates_proof_on_delivery() {
 fn proofs_go_back_only_on_the_receiving_interface() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, deliveries, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -11606,7 +11620,7 @@ fn proofs_go_back_only_on_the_receiving_interface() {
 fn prove_none_does_not_generate_proof() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, deliveries, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -11688,7 +11702,7 @@ fn prove_none_does_not_generate_proof() {
 fn no_proof_strategy_does_not_generate_proof() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, deliveries, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -11783,7 +11797,7 @@ fn prove_app_calls_callback() {
         proof_requested: proof_requested.clone(),
     };
 
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -11894,7 +11908,7 @@ fn inbound_proof_fires_callback() {
         proof_requested: Arc::new(Mutex::new(Vec::new())),
     };
 
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -12009,7 +12023,7 @@ fn inbound_proof_for_unknown_packet_is_ignored() {
         proof_requested: Arc::new(Mutex::new(Vec::new())),
     };
 
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -12103,7 +12117,7 @@ fn inbound_implicit_proof_matches_truncated_destination() {
         proof_requested: Arc::new(Mutex::new(Vec::new())),
     };
 
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -12348,7 +12362,7 @@ fn inbound_proof_with_valid_signature_fires_callback() {
         proof_requested: Arc::new(Mutex::new(Vec::new())),
     };
 
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -12480,7 +12494,7 @@ fn inbound_proof_with_invalid_signature_rejected() {
         proof_requested: Arc::new(Mutex::new(Vec::new())),
     };
 
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -12600,7 +12614,7 @@ fn proof_data_is_valid_implicit_proof() {
 fn proof_data_is_valid(implicit: bool) {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -12721,7 +12735,7 @@ fn query_local_destinations_empty() {
         announce_queue_max_entries: 256,
         announce_queue_max_interfaces: 1024,
     };
-    let mut driver = Driver::unenforced(driver_config, rx, tx.clone(), Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(driver_config, rx, tx.clone(), Box::new(cbs));
 
     let (resp_tx, resp_rx) = mpsc::channel();
     tx.send(Event::query(QueryRequest::LocalDestinations, resp_tx))
@@ -12768,7 +12782,7 @@ fn query_local_destinations_with_registered() {
         announce_queue_max_entries: 256,
         announce_queue_max_interfaces: 1024,
     };
-    let mut driver = Driver::unenforced(driver_config, rx, tx.clone(), Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(driver_config, rx, tx.clone(), Box::new(cbs));
 
     let dest_hash = [0xAA; 16];
     tx.send(Event::RegisterDestination {
@@ -12823,7 +12837,7 @@ fn query_local_destinations_tracks_link_dest() {
         announce_queue_max_entries: 256,
         announce_queue_max_interfaces: 1024,
     };
-    let mut driver = Driver::unenforced(driver_config, rx, tx.clone(), Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(driver_config, rx, tx.clone(), Box::new(cbs));
 
     let dest_hash = [0xBB; 16];
     tx.send(Event::RegisterLinkDestination {
@@ -12881,7 +12895,7 @@ fn query_links_empty() {
         announce_queue_max_entries: 256,
         announce_queue_max_interfaces: 1024,
     };
-    let mut driver = Driver::unenforced(driver_config, rx, tx.clone(), Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(driver_config, rx, tx.clone(), Box::new(cbs));
 
     let (resp_tx, resp_rx) = mpsc::channel();
     tx.send(Event::query(QueryRequest::Links, resp_tx)).unwrap();
@@ -12923,7 +12937,7 @@ fn query_resources_empty() {
         announce_queue_max_entries: 256,
         announce_queue_max_interfaces: 1024,
     };
-    let mut driver = Driver::unenforced(driver_config, rx, tx.clone(), Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(driver_config, rx, tx.clone(), Box::new(cbs));
 
     let (resp_tx, resp_rx) = mpsc::channel();
     tx.send(Event::query(QueryRequest::Resources, resp_tx))
@@ -12974,7 +12988,7 @@ fn test_extract_dest_hash_empty() {
 fn send_probe_unknown_dest_returns_none() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13033,7 +13047,7 @@ fn send_probe_unknown_dest_returns_none() {
 fn send_probe_known_dest_returns_packet_hash() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13182,7 +13196,7 @@ fn send_probe_encrypts_to_the_announced_ratchet() {
 fn probe_test_driver() -> (Driver, [u8; 16]) {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13301,7 +13315,7 @@ fn send_probe_payload_size_limits() {
 fn check_proof_not_found_returns_none() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13352,7 +13366,7 @@ fn check_proof_not_found_returns_none() {
 fn check_proof_found_returns_rtt() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13431,7 +13445,7 @@ fn proof_callback_can_enqueue_outbound_message() {
         b"reply from proof callback",
     )
     .unwrap();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         make_transport_config(false),
         rx,
         tx.clone(),
@@ -13491,7 +13505,7 @@ fn inbound_proof_populates_completed_proofs() {
         proof_requested: Arc::new(Mutex::new(Vec::new())),
     };
 
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13623,7 +13637,7 @@ fn inbound_proof_populates_completed_proofs() {
         proofs: proofs2.clone(),
         proof_requested: Arc::new(Mutex::new(Vec::new())),
     };
-    let mut driver2 = Driver::unenforced(
+    let mut driver2 = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13695,7 +13709,7 @@ fn inbound_proof_populates_completed_proofs() {
 fn interface_stats_includes_probe_responder() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: true,
             identity_hash: Some([0x42; 16]),
@@ -13750,7 +13764,7 @@ fn interface_stats_includes_probe_responder() {
 fn interface_stats_probe_responder_none_when_disabled() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13839,7 +13853,7 @@ fn announce_stores_receiving_interface_in_known_destinations() {
     // stored in known_destinations must have receiving_interface == InterfaceId(1).
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13902,7 +13916,7 @@ fn announce_stores_receiving_interface_in_known_destinations() {
 fn frame_from_removed_interface_is_dropped() {
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(make_transport_config(false), rx, tx, Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(make_transport_config(false), rx, tx, Box::new(cbs));
     let identity = Identity::new(&mut OsRng);
 
     driver.handle_frame_event(
@@ -13921,7 +13935,7 @@ fn announce_on_different_interfaces_stores_correct_id() {
     // Announces arriving on interface 2 should store InterfaceId(2).
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -13984,7 +13998,7 @@ fn inject_identity_stores_sentinel_interface() {
     // because the identity wasn't received from a real interface.
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -14065,7 +14079,7 @@ fn inject_identity_overwrites_previous_entry() {
     // A second InjectIdentity for the same dest_hash should overwrite the first.
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -14154,7 +14168,7 @@ fn re_announce_updates_receiving_interface() {
     // the latest should win (known_destinations is a HashMap keyed by dest_hash).
     let (tx, rx) = event::channel();
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         TransportConfig {
             transport_enabled: false,
             identity_hash: None,
@@ -14455,7 +14469,7 @@ mod hook_modify {
         let (callbacks, _, _, deliveries, _, _) = MockCallbacks::new();
         let (tx, rx) = event::channel();
         let mut driver =
-            Driver::unenforced(make_transport_config(false), rx, tx, Box::new(callbacks));
+            Driver::relaxed_stamps(make_transport_config(false), rx, tx, Box::new(callbacks));
         driver.set_tick_interval_handle(Arc::new(AtomicU64::new(1000)));
         driver.engine.register_interface(make_interface_info(1));
         let (writer, _sent) = MockWriter::new();
@@ -14727,7 +14741,7 @@ fn local_path_response_fixture(via_events: bool) -> LocalPathResponseFixture {
     let transport_identity = Identity::new(&mut OsRng);
     let mut config = make_transport_config(true);
     config.identity_hash = Some(*transport_identity.hash());
-    let mut driver = Driver::unenforced(config, rx, tx.clone(), Box::new(callbacks));
+    let mut driver = Driver::relaxed_stamps(config, rx, tx.clone(), Box::new(callbacks));
     unstamped(&mut driver);
     let (writer_1, sent_1) = MockWriter::new();
     let (writer_2, sent_2) = MockWriter::new();
@@ -15025,7 +15039,7 @@ fn stamped_link_driver(
     lr_cost: Option<u8>,
 ) -> (Driver, Arc<Mutex<Vec<Vec<u8>>>>) {
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(make_transport_config(false), rx, tx, Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(make_transport_config(false), rx, tx, Box::new(cbs));
     driver.set_tick_interval_handle(Arc::new(AtomicU64::new(1000)));
     driver.engine.register_interface(make_interface_info(1));
     let (writer, sent) = MockWriter::new();
@@ -15210,6 +15224,33 @@ fn create_link_without_announced_cost_is_answered_synchronously() {
         driver.flush_pending_link_frames();
         driver.flush_writers();
         assert!(sent_link_request(&sent.lock().unwrap(), dest).is_some());
+    }
+}
+
+#[test]
+fn a_default_driver_stamps_a_link_request_to_a_destination_without_a_cost() {
+    // Upstream 38e36d44 turns ALWAYS_STAMP_LRS on: a destination that
+    // announced no link request cost gets a request stamped at LR_COST, so
+    // the link waits for the stamp worker; an announced cost of 0 is still
+    // unstamped.
+    for (lr_cost, stamped) in [(None, true), (Some(0), false)] {
+        let (tx, rx) = event::channel();
+        let dest = [0x6C; 16];
+        let (cbs, _, _, _, _, _) = MockCallbacks::new();
+        let mut driver = Driver::new(make_transport_config(false), rx, tx, Box::new(cbs));
+        let mut state = make_known_destination_state(dest, time::now(), InterfaceId(1));
+        state.lr_cost = lr_cost.map(|cost: u32| StampCost::from_whole(cost));
+        driver.known.entries.insert(dest, state);
+
+        assert_eq!(
+            driver.outbound_link_stamp_cost(&dest),
+            if stamped {
+                Some(rns_core::constants::LINK_REQUEST_STAMP_COST)
+            } else {
+                Some(StampCost::ZERO)
+            },
+            "lr_cost {lr_cost:?}"
+        );
     }
 }
 
@@ -15419,7 +15460,7 @@ fn stamping_path_request_driver(
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
     let mut config = make_transport_config(false);
     config.identity_hash = Some([0x42; 16]);
-    let mut driver = Driver::unenforced(config, rx, tx.clone(), Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(config, rx, tx.clone(), Box::new(cbs));
     driver.set_tick_interval_handle(Arc::new(AtomicU64::new(1000)));
     driver.engine.set_stamp_prs(true);
     driver.set_stamper(Arc::new(crate::stamper::Stamper::with_targets(
@@ -15668,7 +15709,7 @@ fn state_snapshot_publishes_new_link_without_waiting_for_a_tick() {
 fn state_snapshot_read_does_not_wait_on_a_full_queue() {
     let (tx, rx) = event::channel_with_capacity(4);
     let (callbacks, _, _, _, _, _) = MockCallbacks::new();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         make_transport_config(false),
         rx,
         tx.clone(),
@@ -15895,7 +15936,8 @@ fn plain_link_packets_are_proved_by_the_destination_strategy() {
             proof_requested: proof_requested.clone(),
         };
         let (tx, rx) = event::channel();
-        let mut driver = Driver::unenforced(make_transport_config(false), rx, tx, Box::new(cbs));
+        let mut driver =
+            Driver::relaxed_stamps(make_transport_config(false), rx, tx, Box::new(cbs));
         if let Some(strategy) = strategy {
             driver.proofs.strategies.insert(dest, (strategy, None));
         }
@@ -15980,7 +16022,7 @@ fn folded_work_verifies_queued_announces() {
     let (tx, rx) = event::channel();
     let (cbs, announces, _, _, _, _) = MockCallbacks::new();
     let mut driver =
-        Driver::unenforced(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
     driver.set_tick_interval_handle(Arc::new(AtomicU64::new(1000)));
     driver.announce_verify.async_enabled = true;
     driver.engine.register_interface(make_interface_info(1));
@@ -16046,7 +16088,7 @@ fn rediscovery_driver(
     let (cbs, _, _, _, _, _) = MockCallbacks::new();
     let mut config = make_transport_config(transport_enabled);
     config.identity_hash = Some([0x42; 16]);
-    let mut driver = Driver::unenforced(config, rx, tx.clone(), Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(config, rx, tx.clone(), Box::new(cbs));
     unstamped(&mut driver);
     driver.set_tick_interval_handle(Arc::new(AtomicU64::new(1000)));
     driver.set_stamper(Arc::new(crate::stamper::Stamper::with_targets(
@@ -16604,7 +16646,7 @@ fn single_packet_proofs_are_signed_and_checked_on_the_proof_pool() {
     let proofs = Arc::new(Mutex::new(Vec::new()));
     cbs.proofs = proofs.clone();
     let mut driver =
-        Driver::unenforced(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
     driver.link_manager.set_receive_worker_wake(tx.clone());
     driver
         .link_manager
@@ -16721,7 +16763,7 @@ fn deferred_send_driver(threads: usize) -> (Driver, DeferredSendReports, Arc<Mut
     let (tx, rx) = event::channel();
     let (writer, sent) = MockWriter::new();
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         make_transport_config(false),
         rx,
         tx.clone(),
@@ -16866,7 +16908,7 @@ fn a_destination_that_delivers_decrypted_proves_only_what_decrypts() {
     for (threads, links_too) in cases {
         let (tx, rx) = event::channel();
         let record = DeliveryRecord::default();
-        let mut driver = Driver::unenforced(
+        let mut driver = Driver::relaxed_stamps(
             make_transport_config(false),
             rx,
             tx.clone(),
@@ -16983,7 +17025,7 @@ fn a_destination_that_delivers_decrypted_uses_its_attached_ratchets() {
     let ratchet = owner.public_for_announce(100).unwrap();
     let (tx, rx) = event::channel();
     let record = DeliveryRecord::default();
-    let mut driver = Driver::unenforced(
+    let mut driver = Driver::relaxed_stamps(
         make_transport_config(false),
         rx,
         tx.clone(),
@@ -17175,7 +17217,7 @@ fn proof_receipt_driver() -> (Driver, RecordedProofs) {
     let (mut cbs, ..) = MockCallbacks::new();
     let proofs = Arc::new(Mutex::new(Vec::new()));
     cbs.proofs = proofs.clone();
-    let mut driver = Driver::unenforced(make_transport_config(false), rx, tx, Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(make_transport_config(false), rx, tx, Box::new(cbs));
     driver.engine.register_interface(make_interface_info(1));
     let (writer, _sent) = MockWriter::new();
     driver
@@ -17439,7 +17481,7 @@ fn single_packet_proof_is_checked_with_the_identity_it_was_sent_to() {
     let proofs = Arc::new(Mutex::new(Vec::new()));
     cbs.proofs = proofs.clone();
     let mut driver =
-        Driver::unenforced(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
+        Driver::relaxed_stamps(make_transport_config(false), rx, tx.clone(), Box::new(cbs));
     driver.engine.register_interface(make_interface_info(1));
     let (writer, _sent) = MockWriter::new();
     driver
@@ -17607,7 +17649,8 @@ fn link_packet_proofs_checked_on_the_pool_complete_only_their_own_receipt() {
 fn interface_stats_report_upstream_display_names_and_listeners() {
     let (callbacks, ..) = MockCallbacks::new();
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
 
     // A configured interface with an address in its display name, and one
     // named `{type}[{name}]`.
@@ -17764,7 +17807,8 @@ fn interface_stats_report_upstream_display_names_and_listeners() {
 fn interface_stats_report_peer_spawning_parents() {
     let (callbacks, ..) = MockCallbacks::new();
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
     let listener = |id: u64, name: &str, kind: &str, clients| ListenerStat {
         id: InterfaceId(id),
         name: name.into(),
@@ -17930,7 +17974,8 @@ fn driver_watches_i2p_peer_tunnels() {
 
     let (callbacks, ..) = MockCallbacks::new();
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
     let endpoint = Arc::new(Mutex::new(crate::interface::i2p::I2pEndpoint::default()));
     driver.registry.listener_stats.push(ListenerStat {
         id: InterfaceId(20),
@@ -18029,7 +18074,8 @@ fn outbound_i2p_peer_is_listed_before_connecting_and_kept_across_reconnects() {
 
     let (callbacks, ..) = MockCallbacks::new();
     let (tx, rx) = event::channel();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(callbacks));
+    let mut driver =
+        Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(callbacks));
     let endpoint = Arc::new(Mutex::new(crate::interface::i2p::I2pEndpoint::default()));
     driver.registry.listener_stats.push(ListenerStat {
         id: InterfaceId(20),
@@ -18449,7 +18495,7 @@ fn links_to_built_in_destinations_are_not_reported_to_the_application() {
     let (mut cbs, established, closed, _identified) = MockCallbacks::with_link_tracking();
     let link_data = Arc::new(Mutex::new(Vec::new()));
     cbs.link_data = link_data.clone();
-    let mut driver = Driver::unenforced(make_transport_config(true), rx, tx, Box::new(cbs));
+    let mut driver = Driver::relaxed_stamps(make_transport_config(true), rx, tx, Box::new(cbs));
     let builtin = [0xB1; 16];
     let app_dest = [0xA1; 16];
     driver.builtin.link_destinations.insert(builtin);

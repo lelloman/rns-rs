@@ -1563,10 +1563,11 @@ fn stamps_section_defaults_to_the_protocol_constants() {
     let config = parse("").unwrap();
     assert_eq!(config.stamps, StampsSection::default());
     let stamps = config.stamps;
-    // e2b846b6: stamps are enforced by default.
+    // e2b846b6: stamps are enforced by default; 38e36d44: link requests
+    // to destinations that announced no cost are stamped.
     assert!(stamps.stamps_enforced);
     assert!(stamps.lr_stamps_enforced);
-    assert!(!stamps.always_stamp_lrs);
+    assert!(stamps.always_stamp_lrs);
     // 51fa8413: announces and path requests are stamped by default.
     assert!(stamps.stamp_destinations);
     assert!(stamps.stamp_prs);
@@ -1641,9 +1642,11 @@ fn stamps_section_booleans_can_only_enable() {
     .unwrap();
     assert_eq!(config.stamps, StampsSection::default());
     // With enforcement on by default since e2b846b6, `enforce_stamps = no`
-    // leaves it on, as in Reticulum.py.
+    // leaves it on, as in Reticulum.py, and since 38e36d44 so does
+    // `always_stamp_lrs = 0`.
     assert!(config.stamps.stamps_enforced);
     assert!(config.stamps.lr_stamps_enforced);
+    assert!(config.stamps.always_stamp_lrs);
     assert!(parse("[stamps]\nstamp_prs = maybe\n").is_err());
     assert!(parse("[stamps]\nenforce_stamps = 2\n").is_err());
 }

@@ -152,8 +152,10 @@ pub const STAMP_LRS: bool = true;
 
 /// Whether link requests are stamped at `LINK_REQUEST_STAMP_COST` even when
 /// the destination announced no cost (`Transport.ALWAYS_STAMP_LRS`,
-/// `[stamps] always_stamp_lrs`, a8cc6cb2).
-pub const ALWAYS_STAMP_LRS: bool = false;
+/// `[stamps] always_stamp_lrs`, a8cc6cb2). On by default since upstream
+/// 38e36d44 (1.6.2), as a destination that sets no cost requires
+/// `LINK_REQUEST_STAMP_COST` once link request stamps are enforced.
+pub const ALWAYS_STAMP_LRS: bool = true;
 
 /// Whether link request stamp requirements are enforced. On by default
 /// since upstream e2b846b6 (1.6.2).
@@ -937,17 +939,17 @@ mod tests {
         // node emits are stamped, and link requests are when the destination
         // announced a cost (a8cc6cb2 turned STAMP_LRS back on). e2b846b6
         // (1.6.2) enforces stamps on announces, path requests and link
-        // requests. Stamping requests to destinations without a cost stays
-        // opt-in.
-        let opt_in = [ALWAYS_STAMP_LRS];
+        // requests, and 38e36d44 stamps requests to destinations that
+        // announced no cost.
         let on = [
             STAMPS_ENFORCED,
             LR_STAMPS_ENFORCED,
             STAMP_DESTINATIONS,
             STAMP_PRS,
             STAMP_LRS,
+            ALWAYS_STAMP_LRS,
         ];
-        assert_eq!((opt_in, on), ([false; 1], [true; 5]));
+        assert_eq!(on, [true; 6]);
     }
 
     #[test]

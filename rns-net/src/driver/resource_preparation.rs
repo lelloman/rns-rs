@@ -773,7 +773,7 @@ mod tests {
     fn driver() -> (Driver, [u8; 16], Arc<Mutex<Vec<String>>>) {
         let (tx, rx) = crate::event::channel();
         let errors = Arc::new(Mutex::new(Vec::new()));
-        let mut driver = Driver::unenforced(
+        let mut driver = Driver::relaxed_stamps(
             super::super::tests::make_transport_config(false),
             rx,
             tx,
