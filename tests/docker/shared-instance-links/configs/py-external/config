@@ -4,6 +4,14 @@
 enable_transport = False
 share_instance = No
 
+# Cheap announce stamps: Python 1.6.1 grinds the default 25 at about
+# 1.3 Mrps on a CI runner, ~26 s on average and often past the test's
+# 30 s recall wait. Every node accepts 8, so the stamps are still
+# validated and enforced, only quickly ground.
+[stamps]
+destination_value = 8
+destination_cost = 8
+
 [logging]
 loglevel = 5
 
