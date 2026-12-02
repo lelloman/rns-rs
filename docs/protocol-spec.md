@@ -4,9 +4,9 @@ Status: Complete for `RNS-Compat/1`
 
 Version: 1.1
 
-Compatibility baseline: Reticulum `1.6.1`, commit
-`c40791e5737ff6eb8caf2583e5b067268f3f332a` (canonical `rgit/master`, six
-commits after the signed `1.6.1` tag; see [UPSTREAM.md](../UPSTREAM.md)).
+Compatibility baseline: Reticulum `1.6.2`, commit
+`b572537e2b08984ff78ac4fcc586a85bafbf8038` (canonical `rgit/master`,
+untagged; see [UPSTREAM.md](../UPSTREAM.md)).
 
 This document is the normative protocol specification for the wire protocol
 implemented by `rns-rs`. It describes packet formats, cryptographic framing,
@@ -1661,8 +1661,8 @@ ff010203041111111111111111111111111111111111111111111111111111111111111111aabbcc
 | Tunnel synthesis | extension maps in `rns-net/src/common/tunnel_extension.rs` | tunnel driver tests; synthesis in both directions in `rns-net/tests/python_interop.rs` |
 | Interface discovery stamps | generated stamps in the `rns-core/src/discovery.rs` tests | discovery suites, stamps accepted against both workblocks |
 
-The coverage map is tied to Reticulum `1.6.1` commit
-`c40791e5737ff6eb8caf2583e5b067268f3f332a`. The fixture files in the table
+The coverage map is tied to Reticulum `1.6.2` commit
+`b572537e2b08984ff78ac4fcc586a85bafbf8038`. The fixture files in the table
 predate it: they were generated against earlier releases (the newest,
 `split_vectors.json`, records `1.4.2`) and were not regenerated for this
 baseline. The layouts they pin did not change between `1.4.2` and this

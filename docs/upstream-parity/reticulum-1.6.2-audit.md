@@ -49,19 +49,20 @@ signed `1.6.2` tag later lands on a different commit, it gets its own
 ## Commit Inventory
 
 Every commit in the audited range appears exactly once, in ancestry order.
-The dispositions below are the 2026-12-02 diff review's proposals; each row
-gets its final disposition with its mapping commit.
+The 2026-12-02 diff review proposed `Needs port` and `Non-runtime`; the rows
+now have their final dispositions, recorded with their mapping commits and
+the evidence that ran.
 
-| # | Upstream commit | Date | Subject | Proposed disposition | Local evidence |
+| # | Upstream commit | Date | Subject | Final disposition | Local evidence |
 |---:|---|---|---|---|---|
-| 1 | `077f2eb1` | 2026-11-30 | Default to non-expanded stamp workblocks | Needs port | pending |
-| 2 | `bc848250` | 2026-11-30 | Legacy discovery stamp compatibility, goes away in 1.6.3 | Needs port | pending |
-| 3 | `67212372` | 2026-11-30 | Updated stamps tests | Non-runtime | pending |
-| 4 | `49772431` | 2026-11-30 | Updated version | Non-runtime | pending |
-| 5 | `e2b846b6` | 2026-11-30 | Activated stamp enforcement | Needs port | pending |
-| 6 | `38e36d44` | 2026-11-30 | Enabled link request stamping by default | Needs port | pending |
-| 7 | `5f8e3b3d` | 2026-11-30 | Updated AUTOCONNECT_MIN_V | Needs port | pending |
-| 8 | `b572537e` | 2026-12-01 | Updated changelog | Non-runtime | pending |
+| 1 | `077f2eb1` | 2026-11-30 | Default to non-expanded stamp workblocks | Integrated | `87ef4ebe`; `WORKBLOCK_EXPAND_ROUNDS` 0, discovery tests reject a 20-round stamp at this commit; `stamp_workblock` has no default to change |
+| 2 | `bc848250` | 2026-11-30 | Legacy discovery stamp compatibility, goes away in 1.6.3 | Integrated | `0a59ccfa`; `WORKBLOCK_EXPAND_ROUNDS_LEGACY` fallback; `discovery_stamps_against_either_workblock_are_accepted` fails without it |
+| 3 | `67212372` | 2026-11-30 | Updated stamps tests | Non-runtime | `f2075037`; `a_stamp_without_expansion_is_ground_against_the_material_itself` |
+| 4 | `49772431` | 2026-11-30 | Updated version | Non-runtime | `ef9bb446`; generators assert 1.6.2, rerun against the target, every fixture byte-identical |
+| 5 | `e2b846b6` | 2026-11-30 | Activated stamp enforcement | Integrated | `57ad188b`, with `269bfc48`, `a52c22e9`, `99d9d69e` and `b5055c32`; default-engine and config regressions, exact-target interop |
+| 6 | `38e36d44` | 2026-11-30 | Enabled link request stamping by default | Integrated | `13022d59`; `a_default_driver_stamps_a_link_request_to_a_destination_without_a_cost`, exact-target interop |
+| 7 | `5f8e3b3d` | 2026-11-30 | Updated AUTOCONNECT_MIN_V | Integrated | `129ca56e`; pool boundary 1.6.0 rejected, 1.6.1 accepted (fails at 1.5.7) |
+| 8 | `b572537e` | 2026-12-01 | Updated changelog | Non-runtime | `e5cd70f3`; changelog cross-check below |
 
 ## Per-Commit Analysis
 
@@ -174,6 +175,34 @@ enforcing.
 announces, path requests and link requests from peers running older stacks,
 as 1.6.2 Python nodes will.
 
+**Final handling:** `57ad188b` flips both constants. Tests that are not
+about stamps build their engines, link managers and drivers through
+test-only unenforced constructors, and e2e nodes turn enforcement off with
+the runtime keys; `a_default_engine_drops_unstamped_announces_and_path_requests`
+pins the new default. Four follow-ups belong to it:
+
+- `269bfc48` (before it): remote management's shared-client connection did
+  not apply the config's `[stamps]` section and `hop_limiter`, so with
+  enforcement on it dropped the cheaply stamped announces its e2e test
+  relies on.
+- `a52c22e9`: rns-rs sent its interface discovery announces without the
+  discovery destination's announce stamp, which upstream adds through
+  `Destination.announce` since 1.6.1 made `STAMP_DESTINATIONS` the default.
+  The gap was invisible while nothing enforced; with enforcement every
+  default node, rns-rs or Python, drops them. Exact-target interop found it
+  (`python_instance_reads_rust_encrypted_discovery`). Discovery announces
+  now carry the persisted stamp, or wait for the stamper, as built-in
+  announces do; `stamped_discovery_announces_wait_for_their_destination_stamp`
+  fails without the fix.
+- `99d9d69e`: the Python interop harnesses emit unstamped to keep debug
+  builds fast, so they turn enforcement off on both sides, or stamp
+  cheaply where the Rust side is a config-file daemon that cannot turn it
+  off.
+- `b5055c32`: CI's interop matrix drops the 1.4.2, 1.5.4, 1.5.5 and 1.6.0
+  pins. Those releases do not stamp by default, so the rns-rs daemons in
+  `utility_interop` dropped their traffic (16 failures at 1.4.2, 14 at
+  1.6.0), as a 1.6.2 Python node would. 1.6.1 stays pinned.
+
 ### 6. `38e36d44` — Enabled link request stamping by default
 
 **Upstream change:** `Transport.ALWAYS_STAMP_LRS` `False` → `True`. A link
@@ -237,30 +266,76 @@ future" matches `bc848250`'s subject (1.6.3). The changelog is not vendored.
 
 ## Integration Plan
 
-In ancestry order, one mapping commit each:
-
-1. `077f2eb1`: discovery workblock rounds to 0.
-2. `bc848250`: legacy 20-round fallback.
-3. `67212372`: strengthen the non-expanded workblock regression.
-4. `49772431`: fixture generators at 1.6.2.
-5. `e2b846b6`: enforcement on; suite and documentation.
-6. `38e36d44`: always stamp link requests; documentation.
-7. `5f8e3b3d`: autoconnect minimum version.
-8. `b572537e`: changelog cross-check.
-
-Then the promotion gates, the parity record and the `UPSTREAM.md` update.
+All eight commits have their final dispositions and one mapping commit
+each, in ancestry order (`87ef4ebe`, `0a59ccfa`, `f2075037`, `ef9bb446`,
+`57ad188b`, `13022d59`, `129ca56e`, `e5cd70f3`). The commits without a
+trailer that the enforcement needed are `269bfc48`, `a52c22e9`, `99d9d69e`
+and `b5055c32` (see commit 5). No implementation work remains; the gates
+are recorded below.
 
 ## Promotion Gates
 
-- [ ] Every upstream commit has a final disposition.
-- [ ] Focused regressions pass for every applicable behavior change.
-- [ ] Fixture provenance and byte stability are checked where applicable.
-- [ ] Exact-target live Python/Rust interop passes.
-- [ ] Workspace tests, feature suites, formatting, and lint pass.
-- [ ] Required build, Docker, hardware, and manual gates are recorded honestly.
-- [ ] Native documentation is updated for user-visible behavior.
-- [ ] A final parity record is created from `PARITY-TEMPLATE.md`.
+- [x] Every upstream commit has a final disposition.
+- [x] Focused regressions pass for every applicable behavior change.
+- [x] Fixture provenance and byte stability are checked where applicable.
+- [x] Exact-target live Python/Rust interop passes.
+- [x] Workspace tests, feature suites, formatting, and lint pass.
+- [x] Required build, Docker, hardware, and manual gates are recorded honestly.
+- [x] Native documentation is updated for user-visible behavior.
+- [x] A final parity record is created from `PARITY-TEMPLATE.md`.
 
 ## Acceptance Record
 
-Pending.
+Gates were run on 2026-12-02 on `upstream/b572537e` at `b5055c32`
+(`dev@44906719` with the audit opening `cb5d6542`, the eight mapping
+commits and the follow-ups `269bfc48`, `a52c22e9`, `99d9d69e` and
+`b5055c32`), against a disposable worktree of the Reticulum checkout at
+`b572537e` (`HEAD:RNS` `e834b01b`, `import RNS` from it reports 1.6.2). The
+configured checkout stayed at `c40791e5`.
+
+- Fixtures: the five generators asserting the upstream version were rerun
+  against the target; every fixture is byte-identical, and only the
+  generated header of `rns-cli/src/upstream_parsers.rs` changed. No wire
+  layout changes: the discovery stamp keeps its size and position, only the
+  workblock it is ground against.
+- Exact-target interop with CI's commands, `PYTHONPATH` and
+  `RETICULUM_UPSTREAM_DIR` at the `b572537e` worktree: `python_interop` 6
+  passed (1 ignored) under the default engine, `compact-threads` and
+  `engine-parallel`; `direct_link_python_interop -- --ignored` 2 passed;
+  `utility_interop -- --ignored` 34 passed; `rnsd_cli` 11 passed;
+  `placeholders -- --ignored` 1 passed; `rnodeconf -- --ignored` 32 passed;
+  `rns-git --lib` 233 passed; `python_work_lifecycle_interop` passed. The
+  same suite passed against a `c40791e5` worktree (1.6.1).
+  The first run against `b572537e` failed `python_interop` (2 per engine),
+  direct-link (2), `utility_interop` (2), `rns-git --lib` (2) and the work
+  lifecycle: the harnesses' unstamped peers, and the missing discovery
+  announce stamp (see commit 5). The older pins' failures that led to
+  `b5055c32` were measured against worktrees at 1.4.2 (`b48b96e6`) and
+  1.6.0 (`cb126089`).
+- Focused: the discovery workblock and legacy fallback tests, the stamp
+  workblock test, the default-enforcement engine and config regressions,
+  the link request stamping regression, the autoconnect boundary and
+  `stamped_discovery_announces_wait_for_their_destination_stamp` pass; the
+  fallback, boundary and discovery stamp regressions were each seen to
+  fail without their change.
+- `cargo test --workspace`: 4,022 passed, 0 failed, 76 ignored.
+  `cargo test -p rns-net --features engine-parallel --lib`: 1,679 passed.
+- `cargo fmt --all --check` and `bash scripts/lint-host.sh` clean.
+  `rns-esp32` (`--features firmware --target xtensa-esp32s3-espidf`):
+  `cargo check`, `cargo clippy` and `cargo fmt --check` clean.
+- Native documentation: enforcement and link request stamping in
+  `docs/configuration.md` and `docs/protocol-spec.md`, the discovery stamp
+  workblocks in `docs/protocol-spec.md` section 15, the discovery announce
+  stamp and the autoconnect minimum in `docs/interface-discovery.md`, the
+  interop pins in `docs/development.md` and `docs/interoperability.md`;
+  `UPSTREAM.md`, the README badge and the protocol specification's baseline
+  move to `b572537e`.
+- `scripts/check_upstream_drift.py --baseline b572537e` (2026-12-02 10:11
+  UTC, both remotes fresh, one attempt each) from the target worktree: rgit
+  tip `b572537e`, at the baseline, no commits ahead; GitHub tip `f55c0c6e`
+  behind it.
+- Not run: `--features rns-hooks` and the other feature suites besides the
+  three interop engines, the ARMv7 build, Docker E2E and the dual-VPS
+  Backbone smoke. Hardware validation is not claimed: the ESP32 firmware
+  was built, not flashed. CI cannot pin 1.6.2 until the GitHub mirror has
+  it.

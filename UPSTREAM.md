@@ -8,18 +8,45 @@ The current upstream reference baseline is:
 - Normative repository: `rns://7649a50d84610232d1416b41d2896aff/reticulum/reticulum`
 - GitHub release mirror: `https://github.com/markqvist/Reticulum`
 - Checkout selection: `.local/reticulum-upstream.path` or `RETICULUM_UPSTREAM_DIR`
-- Version: `1.6.1`
-- Version metadata commit: `fd36a97220a40383ce7f0a1d0f40bc7043f4494f`
-- Release tag: none at this commit; the signed `1.6.1` tag stays on
-  `cff4d03fdbd6bfb63b765280cd944756ac5cce8d` (tag object
-  `bde4cd790a78b5ed285243fcc17f6439bb582288`), six commits earlier
-- Normative commit: `c40791e5737ff6eb8caf2583e5b067268f3f332a`
-- Commit date: `2026-11-29 14:57:17 +0100`
-- Subject: `Registration ordering`
+- Version: `1.6.2`
+- Version metadata commit: `49772431bb792d4676331e7bba92f5e9ae8c81a8`
+- Release tag: none; the newest signed tag is still `1.6.1` on
+  `cff4d03fdbd6bfb63b765280cd944756ac5cce8d`
+- Normative commit: `b572537e2b08984ff78ac4fcc586a85bafbf8038`
+- Commit date: `2026-12-01 23:32:31 +0100`
+- Subject: `Updated changelog`
 
-The normative baseline is the canonical `rgit/master` tip `c40791e5`,
+The normative baseline is the canonical `rgit/master` tip `b572537e`,
+Reticulum 1.6.2 (untagged), accepted on 2026-12-02 from `c40791e5`. It is
+not on the GitHub mirror yet, whose tip is still `f55c0c6e`. The range has
+eight commits:
+
+- Stamps are enforced by default (`e2b846b6`): announces and path requests
+  without a sufficient stamp, and link requests below the destination's
+  link cost, are dropped. As upstream, `[stamps] enforce_stamps = no` cannot
+  turn this off; rns-rs's runtime keys `global.stamps_enforced` and
+  `global.lr_stamps_enforced` can. Link requests to destinations that
+  announce no cost are stamped (`38e36d44`).
+- Discovery stamps are ground against the non-expanded workblock
+  (`077f2eb1`), and 20-round stamps from older announcers are still
+  accepted until 1.6.3 (`bc848250`).
+- Discovered interfaces are auto-connected from `RNS` 1.6.1 announcers and
+  later (`5f8e3b3d`).
+- Tests, version and changelog (`67212372`, `49772431`, `b572537e`).
+
+Enforcement exposed that rns-rs sent discovery announces without the
+destination stamp upstream adds since 1.6.1; they carry it now. CI's live
+interop matrix keeps only 1.6.1, the one pinned release that stamps by
+default.
+
+Acceptance evidence is in
+[`docs/upstream-parity/reticulum-1.6.2-parity.md`](docs/upstream-parity/reticulum-1.6.2-parity.md)
+and the detailed audit is
+[`docs/upstream-parity/reticulum-1.6.2-audit.md`](docs/upstream-parity/reticulum-1.6.2-audit.md).
+
+The previous baseline was the canonical `rgit/master` tip `c40791e5`,
 accepted on 2026-11-29 as a same-version Reticulum 1.6.1 advancement from
-`20bd15cd`. It is not on the GitHub mirror yet, whose tip is still
+`20bd15cd`. It was not on the GitHub mirror, whose tip was still
 `f55c0c6e`. The range has two commits:
 
 - A destination does not emit two announces in the same second
