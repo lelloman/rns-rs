@@ -220,7 +220,7 @@ fn start_transport_node(port: u16) -> RnsNode {
         NodeConfig {
             panic_on_interface_error: false,
             link_proof_verify_threads: Default::default(),
-            stamps: Default::default(),
+            stamps: unstamped(),
             transport_enabled: true,
             static_transport_identity: false,
             local_hops_delta: false,
@@ -319,7 +319,7 @@ fn start_client_node(port: u16, identity: &Identity, callbacks: Box<dyn Callback
         NodeConfig {
             panic_on_interface_error: false,
             link_proof_verify_threads: Default::default(),
-            stamps: Default::default(),
+            stamps: unstamped(),
             transport_enabled: false,
             static_transport_identity: false,
             local_hops_delta: false,
@@ -413,6 +413,17 @@ fn start_client_node(port: u16, identity: &Identity, callbacks: Box<dyn Callback
         callbacks,
     )
     .expect("Failed to start client node")
+}
+
+/// Hook tests are not about stamps: run without stamping or enforcement.
+fn unstamped() -> rns_net::config::StampsSection {
+    rns_net::config::StampsSection {
+        stamp_destinations: false,
+        stamp_prs: false,
+        stamps_enforced: false,
+        lr_stamps_enforced: false,
+        ..Default::default()
+    }
 }
 
 /// Set up a two-peer topology: Transport(TCP server) + Alice(TCP client) + Bob(TCP client).
