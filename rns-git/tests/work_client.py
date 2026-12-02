@@ -15,6 +15,10 @@ def wait_for(predicate):
 
 
 reticulum = RNS.Reticulum(configdir=sys.argv[1], loglevel=RNS.LOG_ERROR)
+# The Rust server announces unstamped (debug-build grinding is slow), and
+# since 1.6.2 (e2b846b6) Python enforces stamps by default.
+if hasattr(RNS.Transport, "STAMPS_ENFORCED"): RNS.Transport.STAMPS_ENFORCED = False
+if hasattr(RNS.Transport, "LR_STAMPS_ENFORCED"): RNS.Transport.LR_STAMPS_ENFORCED = False
 destination_hash = bytes.fromhex(sys.argv[2])
 wait_for(lambda: RNS.Transport.has_path(destination_hash))
 destination = RNS.Destination(RNS.Identity.recall(destination_hash),
