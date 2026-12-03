@@ -10,8 +10,8 @@ The current upstream reference baseline is:
 - Checkout selection: `.local/reticulum-upstream.path` or `RETICULUM_UPSTREAM_DIR`
 - Version: `1.6.2`
 - Version metadata commit: `49772431bb792d4676331e7bba92f5e9ae8c81a8`
-- Release tag: none; the newest signed tag is still `1.6.1` on
-  `cff4d03fdbd6bfb63b765280cd944756ac5cce8d`
+- Release tag: none at acceptance; upstream later signed `1.6.2` on
+  `88bbf939a8e2a3b61f2504d011cfd685c9de290c`, after this baseline
 - Normative commit: `b572537e2b08984ff78ac4fcc586a85bafbf8038`
 - Commit date: `2026-12-01 23:32:31 +0100`
 - Subject: `Updated changelog`

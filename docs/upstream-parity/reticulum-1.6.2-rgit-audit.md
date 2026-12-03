@@ -159,6 +159,16 @@ version string from 1.6.1 to 1.6.2, plus the `.buildinfo` hash and the
 **Proposed handling:** non-runtime. The mapping commit records that
 upstream signed the `1.6.2` tag on this commit.
 
+**Tag:** the annotated `1.6.2` tag, object
+`68605d43dcab8fabec3ef3f59a3723beba520a09`, points at this commit. Its
+tagger date is 2026-12-02 15:37:27 UTC, and its message is the 1.6.2
+changelog section, including the `fb450ed1` bullet. It is SSH-signed; the
+signature has **not** been verified locally because no allowed-signers
+file is configured. Both remotes carry the tag, so this commit is the
+signed 1.6.2 release and the promotion target. The regenerated manual
+changes nothing that rns-rs mirrors: its pages are not vendored, and the
+1.6.2 version string already applies from `49772431`.
+
 ## Integration Plan
 
 1. `b2c2f590`: driver regression and `on_link_data` documentation.
