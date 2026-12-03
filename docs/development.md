@@ -56,7 +56,7 @@ upstream release it reads.
 ### Live Python interop
 
 These need a Python Reticulum checkout on `PYTHONPATH`. CI runs them against
-Reticulum 1.6.1 pinned by commit and `RNS` tree hash. Since 1.6.2 rns-rs
+Reticulum 1.6.1 and 1.6.2, each pinned by commit and `RNS` tree hash. Since 1.6.2 rns-rs
 enforces stamps by default, as upstream does, so releases that do not stamp
 by default (1.6.0 and earlier) are no longer pinned.
 
