@@ -118,6 +118,14 @@ driver thread in arrival order and must return promptly.
 **Proposed handling:** non-runtime. Cross-check the bullet against
 `b2c2f590`.
 
+**Changelog cross-check:** the bullet sits in the 1.6.2 section between the
+discovery and Resource bullets and describes `b2c2f590` (this audit, commit
+1), the only runtime commit after the accepted baseline. The section's other
+bullets were checked against their commits in
+[the 1.6.2 audit](reticulum-1.6.2-audit.md) (commit 8) and are unchanged.
+`b87d4c54` (tests) and `88bbf939` (manual) get no bullet. The changelog is
+not vendored.
+
 ### 3. `b87d4c54` — Added link test cases
 
 **Upstream change:** only `tests/link.py`:
