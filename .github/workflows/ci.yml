@@ -364,12 +364,16 @@ jobs:
       matrix:
         # Since 1.6.2 (e2b846b6) rns-rs drops unstamped traffic, as upstream
         # does, so releases that do not stamp by default (1.6.0 and earlier)
-        # are no longer pinned. 1.6.2 joins when the GitHub mirror has it.
+        # are no longer pinned.
         reticulum:
           # The signed 1.6.1 release tag's commit.
           - version: 1.6.1
             commit: cff4d03fdbd6bfb63b765280cd944756ac5cce8d
             rns_tree: bcab6ab7ff72c4315aceda97267ea9af4fcccbc4
+          # The signed 1.6.2 release tag's commit, the accepted baseline.
+          - version: 1.6.2
+            commit: 88bbf939a8e2a3b61f2504d011cfd685c9de290c
+            rns_tree: 3219056197aa4f36dc01c5f3ad9dab4036386e22
 
     steps:
       - name: Report a skipped run
@@ -421,8 +425,8 @@ jobs:
           cargo test -p rns-net --test direct_link_python_interop -- --ignored --nocapture
           cargo test -p rns-cli --test utility_interop -- --ignored --nocapture
           # rnsd and its clients' startup, compared with upstream's where
-          # the Python Reticulum is 1.6.1; on older ones they check rns-rs
-          # alone.
+          # the Python Reticulum is 1.6.1 or later; on older ones they check
+          # rns-rs alone.
           cargo test -p rns-cli --test rnsd_cli -- --nocapture
           cargo test -p rns-cli --test placeholders -- --ignored --nocapture
           cargo test -p rns-rnodeconf --test rnodeconf -- --ignored --nocapture
