@@ -8,7 +8,7 @@ use rns_core::stamp::StampCost;
 use rns_core::transport::announce_verify_queue::{AnnounceVerifyKey, PendingAnnounce};
 use rns_core::transport::types::InterfaceInfo;
 use rns_crypto::identity::Identity;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -18556,6 +18556,323 @@ fn probe_config_keeps_the_direct_connect_settings() {
         HolePunchPolicy::IdentifiedOnly
     );
     assert!(driver.holepunch_manager.enabled());
+}
+
+// Without a link packet handler the driver calls `on_link_data` itself, on
+// its own thread, once per received packet, in the order the link manager
+// produced them.
+#[test]
+fn link_data_reaches_the_application_in_arrival_order_on_the_driver_thread() {
+    type Delivered = Arc<Mutex<Vec<([u8; 16], Vec<u8>, thread::ThreadId)>>>;
+    struct Recorder(Delivered);
+    impl Callbacks for Recorder {
+        fn on_link_data(&mut self, link_id: TypedLinkId, _context: u8, data: Vec<u8>) {
+            self.0
+                .lock()
+                .unwrap()
+                .push((link_id.0, data, thread::current().id()));
+        }
+    }
+    let delivered = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = event::channel();
+    let mut driver = Driver::relaxed_stamps(
+        make_transport_config(true),
+        rx,
+        tx,
+        Box::new(Recorder(delivered.clone())),
+    );
+    let links = [[1; 16], [2; 16]];
+    for (n, link_id) in links.into_iter().enumerate() {
+        driver.dispatch_link_actions(vec![LinkManagerAction::LinkEstablished {
+            link_id,
+            dest_hash: [0xA0 + n as u8; 16],
+            hops: 1,
+            rebalanced_at: None,
+            rtt: 0.1,
+            is_initiator: false,
+        }]);
+    }
+    // Interleave the two links, one or several packets per dispatch.
+    let packet = |sequence: u32| sequence.to_be_bytes().to_vec();
+    let mut sent = Vec::new();
+    for sequence in 0..64u32 {
+        let link_id = links[(sequence % 2) as usize];
+        let batch = (sequence % 3 + 1) as usize;
+        let actions = (0..batch)
+            .map(|_| LinkManagerAction::LinkDataReceived {
+                link_id,
+                context: 0,
+                data: packet(sequence),
+            })
+            .collect();
+        sent.extend(std::iter::repeat_n((link_id, packet(sequence)), batch));
+        driver.dispatch_link_actions(actions);
+    }
+    let delivered = delivered.lock().unwrap().clone();
+    assert_eq!(
+        delivered
+            .iter()
+            .map(|(link_id, data, _)| (*link_id, data.clone()))
+            .collect::<Vec<_>>(),
+        sent
+    );
+    assert!(delivered
+        .iter()
+        .all(|(_, _, thread_id)| *thread_id == thread::current().id()));
+}
+
+/// Upstream b2c2f590: a link's packet handler gets the link's packets on a
+/// thread of its own, in arrival order.
+struct ChannelHandler {
+    link_id: [u8; 16],
+    delivered: std::sync::mpsc::Sender<([u8; 16], u32, thread::ThreadId)>,
+    /// Told each packet's sequence as the handler starts on it.
+    entered: Option<std::sync::mpsc::Sender<u32>>,
+    /// Each packet waits for one token, when gated.
+    gate: Option<std::sync::mpsc::Receiver<()>>,
+    /// Signalled when the handler is dropped, with its thread.
+    ended: Option<std::sync::mpsc::Sender<()>>,
+}
+
+impl crate::common::callbacks::LinkPacketHandler for ChannelHandler {
+    fn on_packet(&mut self, _context: u8, data: Vec<u8>) {
+        let sequence = u32::from_be_bytes(data[..4].try_into().unwrap());
+        if let Some(entered) = &self.entered {
+            let _ = entered.send(sequence);
+        }
+        if let Some(gate) = &self.gate {
+            gate.recv().unwrap();
+        }
+        let _ = self
+            .delivered
+            .send((self.link_id, sequence, thread::current().id()));
+    }
+}
+
+impl Drop for ChannelHandler {
+    fn drop(&mut self) {
+        if let Some(ended) = self.ended.take() {
+            let _ = ended.send(());
+        }
+    }
+}
+
+type PendingHandlers = Arc<Mutex<HashMap<[u8; 16], ChannelHandler>>>;
+
+/// Hands out the prepared handler of each link, and records `on_link_data`.
+struct HandlerCallbacks {
+    handlers: PendingHandlers,
+    on_link_data: Arc<Mutex<Vec<[u8; 16]>>>,
+}
+
+impl Callbacks for HandlerCallbacks {
+    fn link_packet_handler(
+        &mut self,
+        link_id: TypedLinkId,
+    ) -> Option<Box<dyn crate::common::callbacks::LinkPacketHandler>> {
+        self.handlers
+            .lock()
+            .unwrap()
+            .remove(&link_id.0)
+            .map(|h| Box::new(h) as Box<dyn crate::common::callbacks::LinkPacketHandler>)
+    }
+
+    fn on_link_data(&mut self, link_id: TypedLinkId, _context: u8, _data: Vec<u8>) {
+        self.on_link_data.lock().unwrap().push(link_id.0);
+    }
+}
+
+fn link_data(link_id: [u8; 16], sequence: u32) -> LinkManagerAction {
+    LinkManagerAction::LinkDataReceived {
+        link_id,
+        context: 0,
+        data: sequence.to_be_bytes().to_vec(),
+    }
+}
+
+#[test]
+fn a_slow_link_packet_handler_holds_up_neither_the_driver_nor_other_links() {
+    let (delivered_tx, delivered) = std::sync::mpsc::channel();
+    let (gate_tx, gate) = std::sync::mpsc::channel();
+    let (slow, fast, plain) = ([1; 16], [2; 16], [3; 16]);
+    let handlers: PendingHandlers = Arc::new(Mutex::new(HashMap::new()));
+    handlers.lock().unwrap().insert(
+        slow,
+        ChannelHandler {
+            link_id: slow,
+            delivered: delivered_tx.clone(),
+            entered: None,
+            gate: Some(gate),
+            ended: None,
+        },
+    );
+    handlers.lock().unwrap().insert(
+        fast,
+        ChannelHandler {
+            link_id: fast,
+            delivered: delivered_tx,
+            entered: None,
+            gate: None,
+            ended: None,
+        },
+    );
+    let on_link_data = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = event::channel();
+    let mut driver = Driver::relaxed_stamps(
+        make_transport_config(true),
+        rx,
+        tx,
+        Box::new(HandlerCallbacks {
+            handlers,
+            on_link_data: on_link_data.clone(),
+        }),
+    );
+    // The slow link's handler waits on its gate; the driver goes on.
+    for sequence in 0..64u32 {
+        driver.dispatch_link_actions(vec![
+            link_data(slow, sequence),
+            link_data(fast, sequence),
+            link_data(plain, sequence),
+        ]);
+    }
+    // The fast link gets all its packets while the slow one is held.
+    let timeout = Duration::from_secs(10);
+    let mut fast_seen = Vec::new();
+    while fast_seen.len() < 64 {
+        let (link_id, sequence, thread_id) = delivered.recv_timeout(timeout).unwrap();
+        assert_eq!(link_id, fast);
+        assert_ne!(thread_id, thread::current().id());
+        fast_seen.push((sequence, thread_id));
+    }
+    assert_eq!(
+        fast_seen.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+        (0..64).collect::<Vec<_>>()
+    );
+    // A link without a handler still goes to `on_link_data`.
+    assert_eq!(*on_link_data.lock().unwrap(), vec![plain; 64]);
+    // Released, the slow link delivers in order on one thread of its own.
+    for _ in 0..64 {
+        gate_tx.send(()).unwrap();
+    }
+    let slow_seen: Vec<_> = (0..64)
+        .map(|_| delivered.recv_timeout(timeout).unwrap())
+        .collect();
+    assert!(slow_seen.iter().all(|(link_id, _, _)| *link_id == slow));
+    assert_eq!(
+        slow_seen.iter().map(|(_, s, _)| *s).collect::<Vec<_>>(),
+        (0..64).collect::<Vec<_>>()
+    );
+    let slow_thread = slow_seen[0].2;
+    assert!(slow_seen.iter().all(|(_, _, t)| *t == slow_thread));
+    assert_ne!(slow_thread, fast_seen[0].1);
+    assert_ne!(slow_thread, thread::current().id());
+    assert_eq!(driver.link_packet_workers.inbound_dropped(&slow), 0);
+}
+
+#[test]
+fn a_link_packet_queue_past_2048_drops_the_oldest_and_drains_on_close() {
+    let (delivered_tx, delivered) = std::sync::mpsc::channel();
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let (gate_tx, gate) = std::sync::mpsc::channel();
+    let (ended_tx, ended) = std::sync::mpsc::channel();
+    let link_id = [4; 16];
+    let handlers: PendingHandlers = Arc::new(Mutex::new(HashMap::new()));
+    handlers.lock().unwrap().insert(
+        link_id,
+        ChannelHandler {
+            link_id,
+            delivered: delivered_tx,
+            entered: Some(entered_tx),
+            gate: Some(gate),
+            ended: Some(ended_tx),
+        },
+    );
+    let (tx, rx) = event::channel();
+    let mut driver = Driver::relaxed_stamps(
+        make_transport_config(true),
+        rx,
+        tx,
+        Box::new(HandlerCallbacks {
+            handlers,
+            on_link_data: Arc::new(Mutex::new(Vec::new())),
+        }),
+    );
+    let timeout = Duration::from_secs(10);
+    // The thread takes packet 0 and waits on the gate with an empty queue.
+    driver.dispatch_link_actions(vec![link_data(link_id, 0)]);
+    assert_eq!(entered.recv_timeout(timeout).unwrap(), 0);
+    // Ten packets more than the queue holds: the ten oldest are dropped.
+    let max = crate::driver::link_packet_workers::LINK_PACKET_MAX_PENDING as u32;
+    let overflow = 10;
+    let last = max + overflow;
+    driver.dispatch_link_actions((1..=last).map(|s| link_data(link_id, s)).collect());
+    assert_eq!(
+        driver.link_packet_workers.inbound_dropped(&link_id),
+        u64::from(overflow)
+    );
+    // Closing the link: what is queued is still delivered, in order, then
+    // the thread ends.
+    driver.dispatch_link_actions(vec![LinkManagerAction::LinkClosed {
+        link_id,
+        reason: None,
+    }]);
+    for _ in 0..=last {
+        gate_tx.send(()).unwrap();
+    }
+    let seen: Vec<u32> = (0..=max)
+        .map(|_| delivered.recv_timeout(timeout).unwrap().1)
+        .collect();
+    let mut expected = vec![0];
+    expected.extend(overflow + 1..=last);
+    assert_eq!(seen, expected);
+    ended.recv_timeout(timeout).unwrap();
+    assert!(delivered.try_recv().is_err());
+    assert_eq!(driver.link_packet_workers.inbound_dropped(&link_id), 0);
+}
+
+#[test]
+fn a_panicking_link_packet_handler_goes_on_with_the_next_packets() {
+    // Upstream logs an exception from the packet callback and carries on.
+    struct Panicky(std::sync::mpsc::Sender<u8>);
+    impl crate::common::callbacks::LinkPacketHandler for Panicky {
+        fn on_packet(&mut self, context: u8, _data: Vec<u8>) {
+            assert_ne!(context, 0, "the handler fails on context 0");
+            self.0.send(context).unwrap();
+        }
+    }
+    struct Hands(Option<Panicky>);
+    impl Callbacks for Hands {
+        fn link_packet_handler(
+            &mut self,
+            _link_id: TypedLinkId,
+        ) -> Option<Box<dyn crate::common::callbacks::LinkPacketHandler>> {
+            self.0
+                .take()
+                .map(|h| Box::new(h) as Box<dyn crate::common::callbacks::LinkPacketHandler>)
+        }
+    }
+    let (delivered_tx, delivered) = std::sync::mpsc::channel();
+    let (tx, rx) = event::channel();
+    let mut driver = Driver::relaxed_stamps(
+        make_transport_config(true),
+        rx,
+        tx,
+        Box::new(Hands(Some(Panicky(delivered_tx)))),
+    );
+    let link_id = [5; 16];
+    driver.dispatch_link_actions(
+        [1u8, 0, 2]
+            .into_iter()
+            .map(|context| LinkManagerAction::LinkDataReceived {
+                link_id,
+                context,
+                data: vec![context],
+            })
+            .collect(),
+    );
+    let timeout = Duration::from_secs(10);
+    assert_eq!(delivered.recv_timeout(timeout).unwrap(), 1);
+    assert_eq!(delivered.recv_timeout(timeout).unwrap(), 2);
 }
 
 #[test]

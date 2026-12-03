@@ -68,7 +68,7 @@ pub mod rpc;
 pub mod serial;
 pub mod storage;
 
-pub use common::callbacks::{Callbacks, SendTicket};
+pub use common::callbacks::{Callbacks, LinkPacketHandler, SendTicket};
 pub use common::compressor::Bzip2Compressor;
 pub use common::destination::{AnnouncedIdentity, Destination, GroupKeyError, MaxRequestSizeError};
 pub use common::link_manager::{

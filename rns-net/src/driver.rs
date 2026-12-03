@@ -7,6 +7,7 @@ mod folded_state;
 mod hook_calls;
 mod hook_host;
 mod interface_state;
+mod link_packet_workers;
 mod path_responses;
 #[cfg(feature = "iface-backbone")]
 mod peer_pool;
@@ -346,6 +347,8 @@ pub struct Driver {
     pub(crate) announce_cache: Option<crate::announce_cache::AnnounceCache>,
     /// The destinations transport itself serves, and links to them.
     pub(crate) builtin: builtin_destinations::BuiltinDestinations,
+    /// Per-link threads for the applications' link packet handlers.
+    pub(crate) link_packet_workers: link_packet_workers::LinkPacketWorkers,
     /// Packet proofs: tracked sent packets, the proofs they await and how
     /// local destinations prove the packets they receive.
     pub(crate) proofs: packet_proofs::PacketProofs,

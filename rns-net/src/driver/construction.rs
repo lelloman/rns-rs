@@ -92,6 +92,7 @@ impl Driver {
                 tunnel_synth_dest,
                 path_request_dest,
             ),
+            link_packet_workers: Default::default(),
             transport_identity: None,
             link_manager: {
                 let mut link_manager = LinkManager::new();

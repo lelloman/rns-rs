@@ -231,6 +231,10 @@ pub struct LinkInfoEntry {
     pub packet_proofs_sent: u64,
     /// Proofs received for channel packets.
     pub channel_proofs_received: u64,
+    /// Data packets dropped because the link's packet handler fell behind
+    /// (see `Callbacks::link_packet_handler`), as Python's
+    /// `Link.inbound_dropped`.
+    pub inbound_dropped: u64,
 }
 
 /// Information about an active resource transfer.
