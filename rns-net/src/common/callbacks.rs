@@ -7,6 +7,13 @@ use crate::{DestHash, IdentityHash, InterfaceId, LinkId, PacketHash, TeardownRea
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SendTicket(pub u64);
 
+/// Receives one link's data packets on the link's own thread; see
+/// [`Callbacks::link_packet_handler`].
+pub trait LinkPacketHandler: Send {
+    /// One data packet: its context byte and plaintext.
+    fn on_packet(&mut self, context: u8, data: Vec<u8>);
+}
+
 /// Receives the driver's events for the application. Every method has a
 /// default: notifications are ignored, and queries answer as their own
 /// documentation says. Override only the events the application uses.
@@ -189,7 +196,25 @@ pub trait Callbacks: Send {
     /// Called when a channel message is received on a link.
     fn on_channel_message(&mut self, _link_id: LinkId, _msgtype: u16, _payload: Vec<u8>) {}
 
-    /// Called when generic link data is received.
+    /// The handler for a link's data packets, asked once per link, on the
+    /// driver thread, when its first data packet arrives. A handler gets
+    /// the link's packets on a thread of the link's own, in arrival order,
+    /// as Python's `Link` packet callback runs since 1.6.2: the driver
+    /// queues each packet and moves on, so a slow handler holds up neither
+    /// the driver nor other links. A link queues at most 2048 packets; past
+    /// that the oldest is dropped and counted in the link's
+    /// `inbound_dropped`. When the link closes, the thread delivers what is
+    /// still queued and ends. The default, `None`, delivers the link's
+    /// packets to [`Callbacks::on_link_data`] instead.
+    fn link_packet_handler(&mut self, _link_id: LinkId) -> Option<Box<dyn LinkPacketHandler>> {
+        None
+    }
+
+    /// Called when generic link data is received on a link with no
+    /// [`Callbacks::link_packet_handler`]: one call per packet, on the
+    /// driver thread, in the order the packets arrived on the link. Like
+    /// every method here it holds up the driver while it runs, so it must
+    /// return promptly; a slow application gives the link a handler.
     fn on_link_data(&mut self, _link_id: LinkId, _context: u8, _data: Vec<u8>) {}
 
     /// Called when a response is received on a link.

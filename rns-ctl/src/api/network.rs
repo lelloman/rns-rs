@@ -257,6 +257,7 @@ pub(super) fn handle_links(node: &NodeHandle) -> HttpResponse {
                         "channel_messages_received": l.channel_messages_received,
                         "channel_proofs_sent": l.packet_proofs_sent,
                         "channel_proofs_received": l.channel_proofs_received,
+                        "inbound_dropped": l.inbound_dropped,
                     })
                 })
                 .collect();

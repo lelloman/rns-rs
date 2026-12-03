@@ -12,6 +12,7 @@ impl Driver {
                 link.pending_send_packets = counts.pending;
                 link.waiting_send_packets = counts.waiting;
             }
+            link.inbound_dropped = self.link_packet_workers.inbound_dropped(&link.link_id);
         }
         links
     }

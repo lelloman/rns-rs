@@ -383,6 +383,7 @@ impl Driver {
             InjectedActions::Collect(hook_injected),
         );
         log::debug!("Link closed: {:02x?} reason={:?}", &link_id[..4], reason);
+        self.link_packet_workers.link_closed(&link_id);
         // The link's direct interface, if any, goes with it.
         self.holepunch_manager.link_closed(&link_id);
         if self.blackhole.update_source(&link_id).is_some() {
@@ -601,8 +602,14 @@ impl Driver {
                 context,
                 data,
             } => {
-                self.callbacks
-                    .on_link_data(rns_core::types::LinkId(link_id), context, data);
+                let callbacks = &mut self.callbacks;
+                let route = self.link_packet_workers.route(link_id, context, data, || {
+                    callbacks.link_packet_handler(rns_core::types::LinkId(link_id))
+                });
+                if let crate::driver::link_packet_workers::Route::Callbacks(context, data) = route {
+                    self.callbacks
+                        .on_link_data(rns_core::types::LinkId(link_id), context, data);
+                }
             }
             _ => {}
         }

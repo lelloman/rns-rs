@@ -105,6 +105,7 @@ impl LinkManager {
                     channel_messages_received: managed.channel_messages_received,
                     packet_proofs_sent: managed.packet_proofs_sent,
                     channel_proofs_received: managed.channel_proofs_received,
+                    inbound_dropped: 0,
                 }
             })
             .collect()
