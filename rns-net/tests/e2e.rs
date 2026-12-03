@@ -100,6 +100,29 @@ enum TestEvent {
 
 // ─── TestCallbacks ───────────────────────────────────────────────────────────
 
+/// Links whose data packets go to a `LinkPacketHandler`, on the link's own
+/// thread, rather than to `on_link_data`. Link ids are random, so tests
+/// running at once do not see each other's.
+static HANDLER_LINKS: Mutex<Vec<[u8; 16]>> = Mutex::new(Vec::new());
+
+/// Sends a link's packets as `TestEvent::LinkData`, from the link's thread.
+struct TestLinkPacketHandler {
+    tx: mpsc::Sender<TestEvent>,
+    link_id: [u8; 16],
+}
+
+impl rns_net::LinkPacketHandler for TestLinkPacketHandler {
+    fn on_packet(&mut self, context: u8, data: Vec<u8>) {
+        let thread = std::thread::current();
+        assert!(thread.name().is_some_and(|n| n.starts_with("rns-link-")));
+        let _ = self.tx.send(TestEvent::LinkData {
+            link_id: self.link_id,
+            context,
+            data,
+        });
+    }
+}
+
 struct TestCallbacks {
     tx: mpsc::Sender<TestEvent>,
     proof_requested_flag: Arc<Mutex<bool>>,
@@ -251,6 +274,18 @@ impl Callbacks for TestCallbacks {
             msgtype,
             payload,
         });
+    }
+
+    fn link_packet_handler(
+        &mut self,
+        link_id: rns_core::types::LinkId,
+    ) -> Option<Box<dyn rns_net::LinkPacketHandler>> {
+        HANDLER_LINKS.lock().unwrap().contains(&link_id.0).then(|| {
+            Box::new(TestLinkPacketHandler {
+                tx: self.tx.clone(),
+                link_id: link_id.0,
+            }) as Box<dyn rns_net::LinkPacketHandler>
+        })
     }
 
     fn on_link_data(&mut self, link_id: rns_core::types::LinkId, context: u8, data: Vec<u8>) {
@@ -3794,6 +3829,69 @@ fn test_send_on_link() {
 
     alice_node.shutdown();
     _bob_node.shutdown();
+    transport.shutdown();
+}
+
+// Upstream b87d4c54 `test_14_packet_callback`: sequenced packets sent over
+// a link reach the other side's packet callback complete and in order, in
+// both directions.
+#[test]
+fn link_packets_reach_the_receiver_complete_and_in_order() {
+    link_packets_arrive_complete_and_in_order(false);
+}
+
+// The same through `LinkPacketHandler`s, which get the packets on the
+// link's own thread, as upstream's callback since b2c2f590.
+#[test]
+fn link_packets_reach_a_link_packet_handler_complete_and_in_order() {
+    link_packets_arrive_complete_and_in_order(true);
+}
+
+fn link_packets_arrive_complete_and_in_order(with_handler: bool) {
+    let (
+        transport,
+        alice_node,
+        alice_rx,
+        bob_node,
+        bob_rx,
+        _alice_id,
+        _bob_id,
+        _alice_dest,
+        _bob_dest,
+        link_id,
+    ) = setup_link();
+    if with_handler {
+        HANDLER_LINKS.lock().unwrap().push(link_id);
+    }
+    const PACKETS: u32 = 64;
+    let marker = b"@PACKET_CB_ECHO";
+    let packet = |sequence: u32| [&marker[..], &sequence.to_be_bytes()].concat();
+    for (sender, receiver) in [(&alice_node, &bob_rx), (&bob_node, &alice_rx)] {
+        for sequence in 0..PACKETS {
+            futures::executor::block_on(sender.send_on_link(link_id, packet(sequence), 0)).unwrap();
+        }
+        let received: Vec<Vec<u8>> = (0..PACKETS)
+            .map(|_| {
+                let (received_link, _, data) = wait_for_link_data(receiver, TIMEOUT)
+                    .expect("every sequenced packet should arrive");
+                assert_eq!(received_link, link_id);
+                data
+            })
+            .collect();
+        assert_eq!(received, (0..PACKETS).map(packet).collect::<Vec<_>>());
+    }
+    if with_handler {
+        for node in [&alice_node, &bob_node] {
+            let link = node.query_link(link_id).unwrap().expect("the link is open");
+            assert_eq!(link.inbound_dropped, 0);
+        }
+    }
+
+    alice_node.teardown_link(link_id).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+
+    alice_node.shutdown();
+    bob_node.shutdown();
     transport.shutdown();
 }
 
