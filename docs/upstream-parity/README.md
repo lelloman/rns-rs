@@ -184,6 +184,7 @@ the records below each cover a commit range.
 
 | Version | Audit | Final parity record |
 |---|---|---|
+| 1.6.2 rgit `88bbf939` (signed `1.6.2` release) | [Audit](reticulum-1.6.2-rgit-audit.md) | [Parity](reticulum-1.6.2-rgit-parity.md) |
 | 1.6.2 rgit `b572537e` (untagged, rgit only) | [Audit](reticulum-1.6.2-audit.md) | [Parity](reticulum-1.6.2-parity.md) |
 | 1.6.1 rgit `c40791e5` (untagged, rgit only) | [Audit](reticulum-1.6.1-rgit-5-audit.md) | [Parity](reticulum-1.6.1-rgit-5-parity.md) |
 | 1.6.1 rgit `20bd15cd` (untagged, rgit only) | [Audit](reticulum-1.6.1-rgit-4-audit.md) | [Parity](reticulum-1.6.1-rgit-4-parity.md) |
