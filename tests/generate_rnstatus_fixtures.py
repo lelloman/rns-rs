@@ -9,7 +9,7 @@ Reticulum instance, with `time.time()` pinned, and stores the inputs
 upstream raises, `<case>.txt` holds what it printed first and `<case>.err`
 the exception, as the last line of its traceback. The Rust test
 `rnstatus_view_matches_upstream` renders the same inputs and compares byte
-for byte. The checkout must be RNS 1.6.2 (rgit b572537e).
+for byte. The checkout must be RNS 1.6.2 (the signed release, 88bbf939).
 """
 import contextlib
 import copy

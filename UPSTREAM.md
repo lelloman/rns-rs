@@ -10,15 +10,38 @@ The current upstream reference baseline is:
 - Checkout selection: `.local/reticulum-upstream.path` or `RETICULUM_UPSTREAM_DIR`
 - Version: `1.6.2`
 - Version metadata commit: `49772431bb792d4676331e7bba92f5e9ae8c81a8`
-- Release tag: none at acceptance; upstream later signed `1.6.2` on
-  `88bbf939a8e2a3b61f2504d011cfd685c9de290c`, after this baseline
-- Normative commit: `b572537e2b08984ff78ac4fcc586a85bafbf8038`
-- Commit date: `2026-12-01 23:32:31 +0100`
-- Subject: `Updated changelog`
+- Release tag: `1.6.2` (signed, tag object
+  `68605d43dcab8fabec3ef3f59a3723beba520a09`)
+- Normative commit: `88bbf939a8e2a3b61f2504d011cfd685c9de290c`
+- Commit date: `2026-12-02 16:37:01 +0100`
+- Subject: `Prepare release`
 
-The normative baseline is the canonical `rgit/master` tip `b572537e`,
-Reticulum 1.6.2 (untagged), accepted on 2026-12-02 from `c40791e5`. It is
-not on the GitHub mirror yet, whose tip is still `f55c0c6e`. The range has
+The normative baseline is the signed Reticulum 1.6.2 release `88bbf939`,
+the tip of both `rgit/master` and the GitHub mirror, accepted on
+2026-12-03 from the untagged `b572537e`. The range has four commits:
+
+- A link's packet callbacks run on one thread, in arrival order, behind a
+  2048-packet queue that drops the oldest (`b2c2f590`). rns-rs ports it
+  as `Callbacks::link_packet_handler`: a link's `LinkPacketHandler` runs on
+  the link's own thread behind the same queue, with drops counted in the
+  link's `inbound_dropped`. Without a handler, packets still reach
+  `on_link_data` on the driver thread.
+- Tests, changelog and the regenerated manual (`b87d4c54`, `fb450ed1`,
+  `88bbf939`).
+
+Stamp enforcement from the previous range is unchanged, including rns-rs's
+documented divergence: `[stamps] enforce_stamps = no` turns it off, which
+upstream's config cannot. CI's live interop matrix now pins 1.6.2 beside
+1.6.1.
+
+Acceptance evidence is in
+[`docs/upstream-parity/reticulum-1.6.2-rgit-parity.md`](docs/upstream-parity/reticulum-1.6.2-rgit-parity.md)
+and the detailed audit is
+[`docs/upstream-parity/reticulum-1.6.2-rgit-audit.md`](docs/upstream-parity/reticulum-1.6.2-rgit-audit.md).
+
+The previous baseline was the canonical `rgit/master` tip `b572537e`,
+Reticulum 1.6.2 (untagged), accepted on 2026-12-02 from `c40791e5`. It was
+not on the GitHub mirror, whose tip was still `f55c0c6e`. The range has
 eight commits:
 
 - Stamps are enforced by default (`e2b846b6`): announces and path requests
@@ -37,7 +60,7 @@ eight commits:
 
 Enforcement exposed that rns-rs sent discovery announces without the
 destination stamp upstream adds since 1.6.1; they carry it now. CI's live
-interop matrix keeps only 1.6.1, the one pinned release that stamps by
+interop matrix kept only 1.6.1, the one pinned release that stamped by
 default.
 
 Acceptance evidence is in
