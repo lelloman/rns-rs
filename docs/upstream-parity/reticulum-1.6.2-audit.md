@@ -22,7 +22,7 @@
   (`behind`, before the accepted baseline); the rgit tip is `b572537e`
   (`ahead`). None of the eight commits is on the GitHub mirror.
 - local branch and revision inspected: branch `upstream/b572537e` from
-  `dev@44906719`; the configured upstream checkout stays at the accepted
+  `dev@5f8fb04a`; the configured upstream checkout stays at the accepted
   baseline `c40791e5` and the new objects were read with `git show`
 
 The version (1.6.2) and the promotion target (`b572537e`) are known, so the
@@ -55,14 +55,14 @@ the evidence that ran.
 
 | # | Upstream commit | Date | Subject | Final disposition | Local evidence |
 |---:|---|---|---|---|---|
-| 1 | `077f2eb1` | 2026-11-30 | Default to non-expanded stamp workblocks | Integrated | `87ef4ebe`; `WORKBLOCK_EXPAND_ROUNDS` 0, discovery tests reject a 20-round stamp at this commit; `stamp_workblock` has no default to change |
-| 2 | `bc848250` | 2026-11-30 | Legacy discovery stamp compatibility, goes away in 1.6.3 | Integrated | `0a59ccfa`; `WORKBLOCK_EXPAND_ROUNDS_LEGACY` fallback; `discovery_stamps_against_either_workblock_are_accepted` fails without it |
-| 3 | `67212372` | 2026-11-30 | Updated stamps tests | Non-runtime | `f2075037`; `a_stamp_without_expansion_is_ground_against_the_material_itself` |
-| 4 | `49772431` | 2026-11-30 | Updated version | Non-runtime | `ef9bb446`; generators assert 1.6.2, rerun against the target, every fixture byte-identical |
-| 5 | `e2b846b6` | 2026-11-30 | Activated stamp enforcement | Integrated | `57ad188b`, with `269bfc48`, `a52c22e9`, `99d9d69e` and `b5055c32`; default-engine and config regressions, exact-target interop |
-| 6 | `38e36d44` | 2026-11-30 | Enabled link request stamping by default | Integrated | `13022d59`; `a_default_driver_stamps_a_link_request_to_a_destination_without_a_cost`, exact-target interop |
-| 7 | `5f8e3b3d` | 2026-11-30 | Updated AUTOCONNECT_MIN_V | Integrated | `129ca56e`; pool boundary 1.6.0 rejected, 1.6.1 accepted (fails at 1.5.7) |
-| 8 | `b572537e` | 2026-12-01 | Updated changelog | Non-runtime | `e5cd70f3`; changelog cross-check below |
+| 1 | `077f2eb1` | 2026-11-30 | Default to non-expanded stamp workblocks | Integrated | `cb38a5b4`; `WORKBLOCK_EXPAND_ROUNDS` 0, discovery tests reject a 20-round stamp at this commit; `stamp_workblock` has no default to change |
+| 2 | `bc848250` | 2026-11-30 | Legacy discovery stamp compatibility, goes away in 1.6.3 | Integrated | `3d714602`; `WORKBLOCK_EXPAND_ROUNDS_LEGACY` fallback; `discovery_stamps_against_either_workblock_are_accepted` fails without it |
+| 3 | `67212372` | 2026-11-30 | Updated stamps tests | Non-runtime | `0322d74d`; `a_stamp_without_expansion_is_ground_against_the_material_itself` |
+| 4 | `49772431` | 2026-11-30 | Updated version | Non-runtime | `aa9d7643`; generators assert 1.6.2, rerun against the target, every fixture byte-identical |
+| 5 | `e2b846b6` | 2026-11-30 | Activated stamp enforcement | Integrated | `361507c1`, with `8c295c1b`, `6c4df943`, `1f45869a` and `acdef14b`; default-engine and config regressions, exact-target interop |
+| 6 | `38e36d44` | 2026-11-30 | Enabled link request stamping by default | Integrated | `90080bb0`; `a_default_driver_stamps_a_link_request_to_a_destination_without_a_cost`, exact-target interop |
+| 7 | `5f8e3b3d` | 2026-11-30 | Updated AUTOCONNECT_MIN_V | Integrated | `ca9b2f22`; pool boundary 1.6.0 rejected, 1.6.1 accepted (fails at 1.5.7) |
+| 8 | `b572537e` | 2026-12-01 | Updated changelog | Non-runtime | `96aa9da0`; changelog cross-check below |
 
 ## Per-Commit Analysis
 
@@ -175,17 +175,17 @@ enforcing.
 announces, path requests and link requests from peers running older stacks,
 as 1.6.2 Python nodes will.
 
-**Final handling:** `57ad188b` flips both constants. Tests that are not
+**Final handling:** `361507c1` flips both constants. Tests that are not
 about stamps build their engines, link managers and drivers through
 test-only unenforced constructors, and e2e nodes turn enforcement off with
 the runtime keys; `a_default_engine_drops_unstamped_announces_and_path_requests`
 pins the new default. Four follow-ups belong to it:
 
-- `269bfc48` (before it): remote management's shared-client connection did
+- `8c295c1b` (before it): remote management's shared-client connection did
   not apply the config's `[stamps]` section and `hop_limiter`, so with
   enforcement on it dropped the cheaply stamped announces its e2e test
   relies on.
-- `a52c22e9`: rns-rs sent its interface discovery announces without the
+- `6c4df943`: rns-rs sent its interface discovery announces without the
   discovery destination's announce stamp, which upstream adds through
   `Destination.announce` since 1.6.1 made `STAMP_DESTINATIONS` the default.
   The gap was invisible while nothing enforced; with enforcement every
@@ -194,11 +194,11 @@ pins the new default. Four follow-ups belong to it:
   now carry the persisted stamp, or wait for the stamper, as built-in
   announces do; `stamped_discovery_announces_wait_for_their_destination_stamp`
   fails without the fix.
-- `99d9d69e`: the Python interop harnesses emit unstamped to keep debug
+- `1f45869a`: the Python interop harnesses emit unstamped to keep debug
   builds fast, so they turn enforcement off on both sides, or stamp
   cheaply where the Rust side is a config-file daemon that cannot turn it
   off.
-- `b5055c32`: CI's interop matrix drops the 1.4.2, 1.5.4, 1.5.5 and 1.6.0
+- `acdef14b`: CI's interop matrix drops the 1.4.2, 1.5.4, 1.5.5 and 1.6.0
   pins. Those releases do not stamp by default, so the rns-rs daemons in
   `utility_interop` dropped their traffic (16 failures at 1.4.2, 14 at
   1.6.0), as a 1.6.2 Python node would. 1.6.1 stays pinned.
@@ -267,10 +267,10 @@ future" matches `bc848250`'s subject (1.6.3). The changelog is not vendored.
 ## Integration Plan
 
 All eight commits have their final dispositions and one mapping commit
-each, in ancestry order (`87ef4ebe`, `0a59ccfa`, `f2075037`, `ef9bb446`,
-`57ad188b`, `13022d59`, `129ca56e`, `e5cd70f3`). The commits without a
-trailer that the enforcement needed are `269bfc48`, `a52c22e9`, `99d9d69e`
-and `b5055c32` (see commit 5). No implementation work remains; the gates
+each, in ancestry order (`cb38a5b4`, `3d714602`, `0322d74d`, `aa9d7643`,
+`361507c1`, `90080bb0`, `ca9b2f22`, `96aa9da0`). The commits without a
+trailer that the enforcement needed are `8c295c1b`, `6c4df943`, `1f45869a`
+and `acdef14b` (see commit 5). No implementation work remains; the gates
 are recorded below.
 
 ## Promotion Gates
@@ -286,10 +286,10 @@ are recorded below.
 
 ## Acceptance Record
 
-Gates were run on 2026-12-02 on `upstream/b572537e` at `b5055c32`
-(`dev@44906719` with the audit opening `cb5d6542`, the eight mapping
-commits and the follow-ups `269bfc48`, `a52c22e9`, `99d9d69e` and
-`b5055c32`), against a disposable worktree of the Reticulum checkout at
+Gates were run on 2026-12-02 on `upstream/b572537e` at `acdef14b`
+(`dev@5f8fb04a` with the audit opening `354009a2`, the eight mapping
+commits and the follow-ups `8c295c1b`, `6c4df943`, `1f45869a` and
+`acdef14b`), against a disposable worktree of the Reticulum checkout at
 `b572537e` (`HEAD:RNS` `e834b01b`, `import RNS` from it reports 1.6.2). The
 configured checkout stayed at `c40791e5`.
 
@@ -310,7 +310,7 @@ configured checkout stayed at `c40791e5`.
   direct-link (2), `utility_interop` (2), `rns-git --lib` (2) and the work
   lifecycle: the harnesses' unstamped peers, and the missing discovery
   announce stamp (see commit 5). The older pins' failures that led to
-  `b5055c32` were measured against worktrees at 1.4.2 (`b48b96e6`) and
+  `acdef14b` were measured against worktrees at 1.4.2 (`b48b96e6`) and
   1.6.0 (`cb126089`).
 - Focused: the discovery workblock and legacy fallback tests, the stamp
   workblock test, the default-enforcement engine and config regressions,

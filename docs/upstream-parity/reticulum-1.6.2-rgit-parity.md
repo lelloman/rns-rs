@@ -29,11 +29,11 @@ carrying an `Upstream-Commit` trailer: 1 Integrated, 3 Non-runtime.
 
 | Area | Upstream commits | Final handling |
 |---|---|---|
-| Link packet callbacks | 1 (`b2c2f590`) | Integrated (`52cfd358`): upstream now runs a link's packet callbacks on one thread, in arrival order, behind a 2048-packet drop-oldest queue. A `LinkPacketHandler` from the new `Callbacks::link_packet_handler` gets a link's packets the same way, on the link's own thread, with drops counted in `LinkInfoEntry::inbound_dropped`; without one, packets reach `on_link_data` on the driver thread as before. |
-| Tests | 1 (`b87d4c54`) | Non-runtime (`cd965a4c`): an e2e counterpart of upstream's in-order test, 64 sequenced packets each way over a link, through `on_link_data` and through a handler. |
-| Changelog, release | 2 (`fb450ed1`, `88bbf939`) | Non-runtime (`67fdc891`, `6d62964b`): the changelog bullet is cross-checked against `b2c2f590`; the regenerated manual is not vendored, and the signed tag is recorded. |
+| Link packet callbacks | 1 (`b2c2f590`) | Integrated (`a558e287`): upstream now runs a link's packet callbacks on one thread, in arrival order, behind a 2048-packet drop-oldest queue. A `LinkPacketHandler` from the new `Callbacks::link_packet_handler` gets a link's packets the same way, on the link's own thread, with drops counted in `LinkInfoEntry::inbound_dropped`; without one, packets reach `on_link_data` on the driver thread as before. |
+| Tests | 1 (`b87d4c54`) | Non-runtime (`b26aab01`): an e2e counterpart of upstream's in-order test, 64 sequenced packets each way over a link, through `on_link_data` and through a handler. |
+| Changelog, release | 2 (`fb450ed1`, `88bbf939`) | Non-runtime (`7f05cc8a`, `8d38b886`): the changelog bullet is cross-checked against `b2c2f590`; the regenerated manual is not vendored, and the signed tag is recorded. |
 
-`02f5ee53` (no trailer) adds the signed 1.6.2 release to CI's interop
+`8603a4a5` (no trailer) adds the signed 1.6.2 release to CI's interop
 matrix beside 1.6.1.
 
 ## Compatibility Evidence
@@ -48,7 +48,7 @@ matrix beside 1.6.1.
 
 ## Acceptance Record
 
-Gates were run on 2026-12-03 on `upstream/88bbf939` at `02f5ee53`, and
+Gates were run on 2026-12-03 on `upstream/88bbf939` at `8603a4a5`, and
 rerun the same day after the `b2c2f590` port; see the audit's acceptance
 record for details.
 
