@@ -492,6 +492,8 @@ def interface_kind(name: str, display_name: str = "", iface_type: str = "") -> s
         ("Shared Instance[", "LocalInterface[")
     ):
         return "local"
+    # "backbone_discovered" is a historical name: these are the inbound
+    # clients of this node's own Backbone listener, not discovered peers.
     if name.startswith("BackboneInterface/") or iface_type == "BackboneInterfacePeer":
         return "backbone_discovered"
     return "configured_public"
@@ -752,6 +754,9 @@ if printf '%s\\n' "$listeners" | grep -qx '0.0.0.0:4242'; then echo 'LISTENER_PU
 # Linux) on current ones.
 if printf '%s\\n' "$listeners" | grep -qx '127.0.0.1:37429' || ss -xlH 2>/dev/null | grep -qE '@rns/[^ ]*/rpc'; then echo 'LISTENER_RPC=1'; else echo 'LISTENER_RPC=0'; fi
 if printf '%s\\n' "$listeners" | grep -qx '127.0.0.1:{http_port}'; then echo 'LISTENER_CONTROL=1'; else echo 'LISTENER_CONTROL=0'; fi
+# With a state filter ss drops the State column, so $4 is the peer: this
+# counts outbound sessions to remote port 4242, not inbound ones on our
+# listener (those are backbone_up_count). Kept as is for history.
 echo "ESTABLISHED_4242=$(ss -tn state established | awk '$4 ~ /:4242$/ || $5 ~ /:4242$/ {{count++}} END {{print count+0}}')"
 """
     basic = parse_kv(run_ssh(ssh_host, basic_script))
