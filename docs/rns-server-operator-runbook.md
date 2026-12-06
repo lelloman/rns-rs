@@ -539,9 +539,32 @@ host snapshots have been reviewed, the smoke test has passed, and any duplicate
 same-day rows are understood.
 
 Peer health is reported as two counts over every public interface:
-`backbone_up_count` (discovered `BackboneInterface/*` peers up) and
-`named_peer_up_count` out of `named_peer_total_count` (configured peers up out
-of configured total). The `--stdout-summary` output also lists any configured
+`backbone_up_count` and `named_peer_up_count` out of `named_peer_total_count`
+(configured peers up out of configured total). Despite its name,
+`backbone_up_count` counts the inbound clients connected to this node's own
+Backbone listener: the `BackboneInterfacePeer` interfaces named
+`Client on <listener>` (`BackboneInterface/<n>` on builds before 0.6.2247),
+which the collector stores with `interface_kind = 'backbone_discovered'`. It
+follows how many other nodes choose to connect here, for example through
+interface discovery. It does not count the Backbone peers this node discovers
+and auto-connects to. Those are outbound, like the configured peers.
+`established_sessions_4242` counts established TCP sessions whose remote port
+is 4242, so this node's outbound connections to other Backbone listeners.
+`ss` drops the state column when filtering by state, so the collector's
+`awk` sees the remote address in `$4`; inbound sessions on the local listener
+are not in this count.
+
+When reading `rns-ctl --config /var/lib/rns-node status -j` on a host
+beside the report:
+- `unupcount` is the number of paths that have never been used. It is not
+  the number of unresponsive paths. A path's responsiveness is the `state`
+  of its entry in `rns-ctl --config /var/lib/rns-node path -t -j`
+  (0 unknown, 1 unresponsive, 2 responsive).
+- The byte totals (`rxb`, `txb`, `ptxb` and the others) add up the
+  interfaces connected now. When a peer disconnects, its share leaves the
+  total, so totals can fall without a restart. Compare per-interface rates,
+  or the rolling 24-hour counters in the report, not differences between
+  two totals. The `--stdout-summary` output also lists any configured
 peers that are down in `named_peers_down`. Rows captured before 2026-10-27 have
 `named_peer_total_count = -1` (not collected), and their two up-counts skip one
 public interface, so they can read one lower than the true value.
@@ -652,9 +675,9 @@ restarted, or reconfigured anything; if not, say so.>
 | Provider drops / disconnects, 24h | <n> / <n> | <n> / <n> |
 | Idle timeouts, 24h | <n> | <n> |
 | Maximum packet-freshness age, seconds | <n> | <n> |
-| Established port-4242 sessions | <n> | <n> |
+| Outbound port-4242 sessions | <n> | <n> |
 | Active blacklist entries | <active> (<total> total) | <active> (<total> total) |
-| Discovered backbone peers up | <n> | <n> |
+| Inbound Backbone clients connected | <n> | <n> |
 | Configured peers up / total | <up>/<total> | <up>/<total> |
 | Service uptime | <...> | <...> |
 | Transport uptime | <...> | <...> |
