@@ -28,10 +28,10 @@ carrying an `Upstream-Commit` trailer: 5 Integrated, 3 Non-runtime.
 
 | Area | Upstream commits | Final handling |
 |---|---|---|
-| Stamp enforcement | 2 (`e2b846b6`, `38e36d44`) | Integrated (`57ad188b`, `13022d59`): `STAMPS_ENFORCED`, `LR_STAMPS_ENFORCED` and `ALWAYS_STAMP_LRS` default on. As upstream, the config file can only enable `always_stamp_lrs`; `enforce_stamps = no` turning enforcement off is a later divergence (see the caveats), and the runtime keys turn either off. Follow-ups without a trailer: `269bfc48` (remote management applies `[stamps]`), `a52c22e9` (discovery announces carry the destination stamp), `99d9d69e` (interop harnesses), `b5055c32` (CI pins). |
-| Discovery stamps | 2 (`077f2eb1`, `bc848250`) | Integrated (`87ef4ebe`, `0a59ccfa`): discovery stamps are ground against the non-expanded workblock, and 20-round stamps are still accepted, valued against their own workblock, until upstream drops the fallback. |
-| Interface discovery | 1 (`5f8e3b3d`) | Integrated (`129ca56e`): `RNS` announcers below 1.6.1 are no longer auto-connected. |
-| Tests, version, changelog | 3 (`67212372`, `49772431`, `b572537e`) | Non-runtime (`f2075037`, `ef9bb446`, `e5cd70f3`): a non-expanded stamp regression; the fixture generators assert 1.6.2 and reproduce every fixture byte for byte; the changelog cross-check is in the audit. |
+| Stamp enforcement | 2 (`e2b846b6`, `38e36d44`) | Integrated (`361507c1`, `90080bb0`): `STAMPS_ENFORCED`, `LR_STAMPS_ENFORCED` and `ALWAYS_STAMP_LRS` default on. As upstream, the config file can only enable `always_stamp_lrs`; `enforce_stamps = no` turning enforcement off is a later divergence (see the caveats), and the runtime keys turn either off. Follow-ups without a trailer: `8c295c1b` (remote management applies `[stamps]`), `6c4df943` (discovery announces carry the destination stamp), `1f45869a` (interop harnesses), `acdef14b` (CI pins). |
+| Discovery stamps | 2 (`077f2eb1`, `bc848250`) | Integrated (`cb38a5b4`, `3d714602`): discovery stamps are ground against the non-expanded workblock, and 20-round stamps are still accepted, valued against their own workblock, until upstream drops the fallback. |
+| Interface discovery | 1 (`5f8e3b3d`) | Integrated (`ca9b2f22`): `RNS` announcers below 1.6.1 are no longer auto-connected. |
+| Tests, version, changelog | 3 (`67212372`, `49772431`, `b572537e`) | Non-runtime (`0322d74d`, `aa9d7643`, `96aa9da0`): a non-expanded stamp regression; the fixture generators assert 1.6.2 and reproduce every fixture byte for byte; the changelog cross-check is in the audit. |
 
 ## Compatibility Evidence
 
@@ -45,7 +45,7 @@ carrying an `Upstream-Commit` trailer: 5 Integrated, 3 Non-runtime.
 
 ## Acceptance Record
 
-Gates were run on 2026-12-02 on `upstream/b572537e` at `b5055c32`; see the
+Gates were run on 2026-12-02 on `upstream/b572537e` at `acdef14b`; see the
 audit's acceptance record for details.
 
 | Gate | Result |

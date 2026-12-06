@@ -58,10 +58,10 @@ commits and the evidence that ran.
 
 | # | Upstream commit | Date | Subject | Final disposition | Local evidence |
 |---:|---|---|---|---|---|
-| 1 | `b2c2f590` | 2026-12-02 | Optimized packet-level link callback handling to use single, batched thread model | Integrated | `52cfd358`; `Callbacks::link_packet_handler` with per-link threads, the 2048 drop-oldest queue and `inbound_dropped`; three driver regressions, plus `link_data_reaches_the_application_in_arrival_order_on_the_driver_thread` for the default path |
-| 2 | `fb450ed1` | 2026-12-02 | Updated changelog | Non-runtime | `67fdc891`; changelog cross-check below |
-| 3 | `b87d4c54` | 2026-12-02 | Added link test cases | Non-runtime | `cd965a4c`; `link_packets_reach_the_receiver_complete_and_in_order` and `link_packets_reach_a_link_packet_handler_complete_and_in_order` (e2e, 64 packets each way) |
-| 4 | `88bbf939` | 2026-12-02 | Prepare release | Non-runtime | `6d62964b`; signed tag recorded below, `UPSTREAM.md` tag line |
+| 1 | `b2c2f590` | 2026-12-02 | Optimized packet-level link callback handling to use single, batched thread model | Integrated | `a558e287`; `Callbacks::link_packet_handler` with per-link threads, the 2048 drop-oldest queue and `inbound_dropped`; three driver regressions, plus `link_data_reaches_the_application_in_arrival_order_on_the_driver_thread` for the default path |
+| 2 | `fb450ed1` | 2026-12-02 | Updated changelog | Non-runtime | `7f05cc8a`; changelog cross-check below |
+| 3 | `b87d4c54` | 2026-12-02 | Added link test cases | Non-runtime | `b26aab01`; `link_packets_reach_the_receiver_complete_and_in_order` and `link_packets_reach_a_link_packet_handler_complete_and_in_order` (e2e, 64 packets each way) |
+| 4 | `88bbf939` | 2026-12-02 | Prepare release | Non-runtime | `8d38b886`; signed tag recorded below, `UPSTREAM.md` tag line |
 
 ## Per-Commit Analysis
 
@@ -113,7 +113,7 @@ on, and when the link closes delivers what is queued and ends. Without a
 handler (the default) packets still go to `on_link_data` on the driver
 thread, so existing applications are unchanged.
 
-**Final handling:** `52cfd358`, as proposed, in
+**Final handling:** `a558e287`, as proposed, in
 `rns-net/src/driver/link_packet_workers.rs`. Driver regressions:
 `a_slow_link_packet_handler_holds_up_neither_the_driver_nor_other_links`
 (a gated link holds 64 packets while a second link with a handler receives
@@ -168,7 +168,7 @@ counterpart of the in-order case over a real link: packets sent over an
 established link reach the receiver's `on_link_data` complete and in
 order, both through `on_link_data` and through a `LinkPacketHandler`.
 
-**Final handling:** `cd965a4c`. `link_packets_reach_the_receiver_complete_and_in_order`
+**Final handling:** `b26aab01`. `link_packets_reach_the_receiver_complete_and_in_order`
 sends 64 marker-prefixed sequenced packets from Alice to Bob and 64 back
 over one link and checks each side receives all of them in order.
 `link_packets_reach_a_link_packet_handler_complete_and_in_order` does the
@@ -201,8 +201,8 @@ changes nothing that rns-rs mirrors: its pages are not vendored, and the
 ## Integration Plan
 
 All four commits have their final dispositions and one mapping commit
-each, in ancestry order (`52cfd358`, `67fdc891`, `cd965a4c`, `6d62964b`).
-`02f5ee53`, without a trailer, adds the signed 1.6.2 release to CI's
+each, in ancestry order (`a558e287`, `7f05cc8a`, `b26aab01`, `8d38b886`).
+`8603a4a5`, without a trailer, adds the signed 1.6.2 release to CI's
 interop matrix now that the GitHub mirror has it. No implementation work
 remains; the gates are recorded below.
 
@@ -220,7 +220,7 @@ remains; the gates are recorded below.
 ## Acceptance Record
 
 Gates were run on 2026-12-03 on `upstream/88bbf939` (`dev@9fabeb2b` with
-the audit opening `87821e73`, the four mapping commits and `02f5ee53`),
+the audit opening `7bdb1b26`, the four mapping commits and `8603a4a5`),
 against a disposable worktree of the Reticulum checkout at `88bbf939`
 (`HEAD:RNS` `32190561`, `import RNS` from it reports 1.6.2). The
 configured checkout stayed at `b572537e`. After `b2c2f590` was changed
@@ -253,7 +253,7 @@ ported tree; the results are the rerun's.
   `cargo test -p rns-net --features engine-parallel --lib`: 1,684 passed.
 - `cargo fmt --all --check` and `bash scripts/lint-host.sh` clean. The
   first lint run flagged `clippy::type_complexity` in the new driver
-  regression; `52cfd358` carries the fix (a local type alias).
+  regression; `a558e287` carries the fix (a local type alias).
 - Native documentation: `Callbacks::link_packet_handler` and
   `LinkPacketHandler` document the per-link thread, the 2048-packet bound,
   `inbound_dropped` and close; `on_link_data` documents that it serves
