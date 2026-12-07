@@ -190,24 +190,26 @@ pub fn run_with_args(args: Args, usage_name: &str, version_name: &str) -> Status
         node,
     } = LocalInstance::open(config_path.as_deref())?;
 
-    let mut client = match rpc.connect() {
-        Ok(c) => c,
+    // Only the views and actions that query the shared instance open an RPC
+    // connection here. Upstream's destination lookup makes none before it
+    // requests the path, so a refused connection cannot end it early.
+    let open_client = || match rpc.connect() {
+        Ok(c) => Ok(c),
         Err(e) => {
             eprintln!("Could not connect to rnsd: {}", e);
-            return Err(Exit::FAILURE);
+            Err(Exit::FAILURE)
         }
     };
 
     // In upstream's order, for invocations that combine them.
     if show_blackholed {
         let local = client_transport_identity(&rns_config, &paths);
-        show_blackholed_list(&mut client, local.as_ref(), destination.as_deref())?;
+        show_blackholed_list(&mut open_client()?, local.as_ref(), destination.as_deref())?;
     } else if let Some(hash_str) = blackhole_hash {
-        do_blackhole(&mut client, &hash_str, duration_hours, reason)?;
+        do_blackhole(&mut open_client()?, &hash_str, duration_hours, reason)?;
     } else if let Some(hash_str) = unblackhole_hash {
-        do_unblackhole(&mut client, &hash_str)?;
+        do_unblackhole(&mut open_client()?, &hash_str)?;
     } else if analyze {
-        drop(client);
         let status = analyze_tables(
             &|| rpc.connect(),
             capture.as_deref(),
@@ -226,7 +228,7 @@ pub fn run_with_args(args: Args, usage_name: &str, version_name: &str) -> Status
             min_value,
         };
         show_path_table(
-            &mut client,
+            &mut open_client()?,
             json_output,
             max_hops,
             show_usage,
@@ -235,19 +237,18 @@ pub fn run_with_args(args: Args, usage_name: &str, version_name: &str) -> Status
         )?;
     } else if show_rates {
         let destination = destination_filter(destination.as_deref())?;
-        show_rate_table(&mut client, json_output, destination)?;
+        show_rate_table(&mut open_client()?, json_output, destination)?;
     } else if drop_queues {
-        drop_announce_queues(&mut client)?;
+        drop_announce_queues(&mut open_client()?)?;
     } else if let Some(hash_str) = drop_hash {
-        drop_path(&mut client, &hash_str)?;
+        drop_path(&mut open_client()?, &hash_str)?;
     } else if let Some(hash_str) = drop_via {
-        drop_all_via(&mut client, &hash_str)?;
+        drop_all_via(&mut open_client()?, &hash_str)?;
     } else if let Some(hash_str) = destination {
         let timeout = args
             .get("w")
             .and_then(|s| s.parse::<f64>().ok())
             .unwrap_or(rns_core::constants::PATH_REQUEST_TIMEOUT);
-        drop(client);
         let connect = || {
             rpc.connect().map_err(|e| {
                 eprintln!("Could not connect to rnsd: {}", e);
@@ -1185,12 +1186,23 @@ fn lookup_path(
         let _ = std::io::stdout().flush();
     }
 
-    let medium = connect()?
-        .call(&PickleValue::Dict(vec![(
-            PickleValue::String("get".into()),
-            PickleValue::String("medium_path_timeout".into()),
-        )]))
+    // upstream's `get_medium_path_timeout`: a failed RPC is logged and counts
+    // as 0, so the lookup goes on with the given timeout.
+    let medium = connect()
         .ok()
+        .and_then(|mut client| {
+            client
+                .call(&PickleValue::Dict(vec![(
+                    PickleValue::String("get".into()),
+                    PickleValue::String("medium_path_timeout".into()),
+                )]))
+                .map_err(|e| {
+                    log::error!(
+                        "An error occurred while getting medium path timeout from shared instance: {e}"
+                    )
+                })
+                .ok()
+        })
         .and_then(|v| v.as_float().or_else(|| v.as_int().map(|i| i as f64)))
         .unwrap_or(0.0);
     let wait = std::time::Duration::try_from_secs_f64(timeout.max(medium).max(0.0))
