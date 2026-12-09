@@ -3,7 +3,13 @@
     reason = "shared with the library; the firmware binary includes this module privately and uses only part of it"
 )]
 
-//! Hardcoded LoRa radio parameters for Heltec V3 + SX1262.
+//! Hardcoded LoRa radio parameters for Heltec WiFi LoRa 32 (V3/V4) + SX1262.
+
+#[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+const DEFAULT_LORA_TX_POWER: i64 = crate::board::STANDALONE_DEFAULT_TX_POWER_V4 as i64;
+
+#[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
+const DEFAULT_LORA_TX_POWER: i64 = crate::board::STANDALONE_DEFAULT_TX_POWER_V3 as i64;
 
 /// A decimal number from a build-time environment variable, or `default`
 /// when it is not set. An invalid number fails the build.
@@ -50,8 +56,11 @@ pub const LORA_SPREADING_FACTOR: u8 = env_number(option_env!("RNS_ESP32_LORA_SF"
 /// LoRa coding rate (5 = 4/5, 6 = 4/6, 7 = 4/7, 8 = 4/8).
 pub const LORA_CODING_RATE: u8 = env_number(option_env!("RNS_ESP32_LORA_CR"), 5) as u8;
 
-/// TX power in dBm (max 22 for SX1262).
-pub const LORA_TX_POWER: i8 = env_number(option_env!("RNS_ESP32_LORA_TXPOWER"), 14) as i8;
+/// TX power in dBm (max 22 for SX1262). Standalone default is 14 on V3 and 5 on
+/// V4 (`RNS_ESP32_LORA_TXPOWER` overrides either). Bridge mode uses the host
+/// command unchanged.
+pub const LORA_TX_POWER: i8 =
+    env_number(option_env!("RNS_ESP32_LORA_TXPOWER"), DEFAULT_LORA_TX_POWER) as i8;
 
 /// Announce the node's destinations every this many seconds, starting at
 /// boot (`RNS_ESP32_ANNOUNCE_INTERVAL` at build time); 0, the default,

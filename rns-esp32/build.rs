@@ -3,6 +3,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "src/sdkconfig_list.rs"]
+mod sdkconfig_list;
+
 const MAX_CONTROL_IDENTITIES: usize = 3;
 
 /// The RNode firmware protocol level the bridge implements, reported in
@@ -16,6 +19,27 @@ const RNODE_PROTOCOL: (u8, u8) = (1, 52);
 fn main() -> Result<(), String> {
     if env::var_os("CARGO_FEATURE_FIRMWARE").is_some() {
         embuild::espidf::sysenv::output();
+    }
+
+    println!("cargo:rerun-if-env-changed=ESP_IDF_SDKCONFIG_DEFAULTS");
+    println!("cargo:rerun-if-env-changed=RNS_ESP32_BT_OPEN_DEFAULT");
+    println!("cargo:rerun-if-env-changed=RNS_ESP32_CONTROL_PUBKEYS");
+    println!("cargo:rerun-if-changed=sdkconfig.v4");
+    println!("cargo:rerun-if-changed=sdkconfig.v4.console");
+
+    let v4_board = env::var_os("CARGO_FEATURE_BOARD_V4_GC1109").is_some()
+        || env::var_os("CARGO_FEATURE_BOARD_V4_KCT8103L").is_some();
+    if v4_board {
+        let defaults = env::var("ESP_IDF_SDKCONFIG_DEFAULTS").unwrap_or_default();
+        if !sdkconfig_list::contains_entry(&defaults, "sdkconfig.v4") {
+            return Err(
+                "Heltec V4 board features require sdkconfig.v4 as its own entry in \
+                 ESP_IDF_SDKCONFIG_DEFAULTS \
+                 (e.g. ESP_IDF_SDKCONFIG_DEFAULTS=\"sdkconfig.defaults;sdkconfig.v4\"). \
+                 sdkconfig.v4.console does not select the 16 MB flash."
+                    .into(),
+            );
+        }
     }
 
     println!("cargo:rerun-if-changed=../.git/HEAD");
@@ -182,7 +206,7 @@ fn parse_hex(input: &str) -> Result<Vec<u8>, String> {
 
     let mut bytes = Vec::with_capacity(input.len() / 2);
     let chars: Vec<_> = input.as_bytes().to_vec();
-    for pair in chars.chunks_exact(2) {
+    for pair in chars.as_chunks::<2>().0 {
         let hi = decode_hex_nibble(pair[0])?;
         let lo = decode_hex_nibble(pair[1])?;
         bytes.push((hi << 4) | lo);

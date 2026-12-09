@@ -1,9 +1,11 @@
 # Rust needs a larger main task stack
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 
-# Custom partition table with larger app partition (4MB - 64KB)
+# Custom partition table with larger app partition (4MB - 64KB).
+# Relative to the ESP-IDF cmake build dir:
+# target/<triple>/<profile>/build/esp-idf-sys/<hash>/out/build
 CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../../../../partitions.csv"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../../../../../partitions.csv"
 
 # Enable SPI
 CONFIG_SPI_MASTER_IN_IRAM=y

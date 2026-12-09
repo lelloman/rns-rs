@@ -301,7 +301,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.esp32_lint != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       # As in esp32-release.yml; bump the two together.
       ESPUP_VERSION: v0.17.1
@@ -342,14 +342,24 @@ jobs:
           path: |
             rns-esp32/.embuild
             rns-esp32/target
-          key: esp32-clippy-${{ hashFiles('rns-esp32/Cargo.lock', 'rns-esp32/sdkconfig.defaults') }}
+            rns-esp32/target-v4
+          key: esp32-clippy-${{ hashFiles('rns-esp32/Cargo.lock', 'rns-esp32/sdkconfig.defaults', 'rns-esp32/sdkconfig.v4') }}
           restore-keys: esp32-clippy-
 
       # From rns-esp32/, with its own target directory: the firmware build
-      # keeps its sdkconfig there.
+      # keeps its sdkconfig there. V3 stays the default image.
       - name: Run Clippy on the firmware
         working-directory: rns-esp32
         run: cargo clippy --locked --features firmware --target xtensa-esp32s3-espidf --release -- -D warnings
+
+      # One V4 profile is enough: the two board features only differ by which
+      # FEM TX GPIO is compiled in, and they cannot be enabled together.
+      - name: Run Clippy on the V4 firmware
+        working-directory: rns-esp32
+        env:
+          ESP_IDF_SDKCONFIG_DEFAULTS: sdkconfig.defaults;sdkconfig.v4
+          CARGO_TARGET_DIR: target-v4
+        run: cargo clippy --locked --features firmware,board-v4-kct8103l --target xtensa-esp32s3-espidf --release -- -D warnings
 
   reticulum-interop:
     name: Reticulum ${{ matrix.reticulum.version }} Interop

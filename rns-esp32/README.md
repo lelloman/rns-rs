@@ -1,13 +1,34 @@
 # rns-esp32
 
-Reticulum LoRa transport node firmware for **Heltec WiFi LoRa 32 (V3)** with SX1262 radio.
+Reticulum LoRa transport node firmware for **Heltec WiFi LoRa 32 (V3 and V4)** with SX1262 radio.
 
 ## Hardware
 
-- **Board**: Heltec WiFi LoRa 32 (V3) - ESP32-S3 based
+- **Board**: Heltec WiFi LoRa 32 (V3 or V4) — ESP32-S3. **V3 is the default build** (no extra Cargo feature).
 - **Radio**: SX1262 LoRa module (built-in)
-- **Display**: SSD1306 128x64 OLED (built-in)
+- **Display**: SSD1306/SSD1315 128x64 OLED (built-in)
 - **Frequency**: 868 MHz (EU band, configurable)
+
+### V3 (default)
+
+- USB serial: CP2102 UART bridge on GPIO43/44 (UART0)
+- Standalone default TX: **14 dBm** at the SX1262 (`RNS_ESP32_LORA_TXPOWER` overrides)
+
+### V4 (feature + sdkconfig overlay)
+
+Heltec V4 adds an external front-end (FEM) and native USB-C (no CP2102). Pick the feature that matches the **silkscreen / FEM on your board** — a V4.2 image on V4.3.1 hardware drives the wrong GPIO:
+
+| Cargo feature | Board | FEM TX GPIO (high only while transmitting) |
+|---------------|-------|---------------------------------------------|
+| `board-v4-gc1109` | V4.2 GC1109 | GPIO46 (PA enable) |
+| `board-v4-kct8103l` | V4.3.1 KCT8103L | GPIO5 (CTX; LNA in path while receiving) |
+
+Both V4 profiles power the FEM with **GPIO7** (LDO) and **GPIO2** (chip enable) before radio init. The SX1262 still uses **DIO2** as RF switch control (`SetDio2AsRfSwitchCtrl`), as on V3.
+
+- USB serial: **USB Serial/JTAG** on the USB-C port (not UART0)
+- Flash: **16 MB** (`sdkconfig.v4`)
+- Standalone default TX: **5 dBm** at the SX1262 (the FEM adds gain; not a calibrated ERP). In **bridge mode**, the host’s `CMD_TXPOWER` value is written to the chip unchanged and echoed back.
+- Targets the **R2** (quad PSRAM) pinout; **R8** (octal PSRAM) is out of scope. PSRAM is not enabled.
 
 ## Features
 
@@ -107,14 +128,27 @@ espflash write-bin 0x0 rns-esp32-vX.Y.Z-esp32s3.bin
    cargo install espflash
    ```
 
-3. Connect your Heltec V3 via USB.
+3. Connect your board via USB (V3: CP2102 port; V4: USB-C).
 
 ## Building
+
+**Heltec V3 (default):**
 
 ```bash
 cd rns-esp32
 cargo build --features firmware --target xtensa-esp32s3-espidf --release
 ```
+
+**Heltec V4** (example: V4.3.1 KCT8103L; use `board-v4-gc1109` for V4.2):
+
+```bash
+cd rns-esp32
+ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.v4" \
+  cargo build --features "firmware,board-v4-kct8103l" \
+  --target xtensa-esp32s3-espidf --release
+```
+
+Flash V4 images with `espflash` over the same USB-C port used for KISS.
 
 Optional build-time control config:
 
@@ -169,7 +203,7 @@ This is intended for bench or lab runners, not always-on CI without dedicated ha
 
 ## Configuration
 
-The LoRa channel defaults to 868 MHz, 125 kHz, SF8, CR 4/5, 14 dBm (`src/config.rs`) and is set at build time with:
+The LoRa channel defaults to 868 MHz, 125 kHz, SF8, CR 4/5 (`src/config.rs`). Standalone TX defaults to **14 dBm on V3** and **5 dBm on V4** board features. Build-time overrides:
 
 - `RNS_ESP32_LORA_FREQUENCY` (Hz), `RNS_ESP32_LORA_BANDWIDTH` (Hz), `RNS_ESP32_LORA_SF`, `RNS_ESP32_LORA_CR` (5 to 8), `RNS_ESP32_LORA_TXPOWER` (dBm)
 - `RNS_ESP32_ANNOUNCE_INTERVAL`: announce the node's destinations every this many seconds from boot; unset or 0 announces only on a long button press
@@ -177,6 +211,8 @@ The LoRa channel defaults to 868 MHz, 125 kHz, SF8, CR 4/5, 14 dBm (`src/config.
 - `RNS_ESP32_IFAC_SIZE`: the access code length in bits, as `ifac_size` (8 to 512; default 64, RNode interfaces' default)
 
 IFAC applies to standalone mode only. In bridge mode the host applies its own interface's IFAC, as with any RNode.
+
+Standalone announces are sent without a Reticulum stamp, and this node does not enforce stamps on traffic it hears. The default stamp cost is not practical to compute on the ESP32. A peer that still requires stamps will drop this node's announces. In bridge mode the host applies its own stamp policy.
 
 The preamble length and low data rate optimization follow from the channel exactly as RNode firmware derives them (`src/modem.rs`), and the SX1262 is set up as RNode firmware sets it up (sync word `0x1424`, boosted RX gain, the IQ and modulation-quality errata), so the node shares a channel with RNodes and with [creticulum](https://github.com/lelloman/creticulum)'s ESP32 node.
 
@@ -194,6 +230,15 @@ ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.console" CARGO_TARGET_D
 ```
 
 A separate target directory inside the crate keeps the console ESP-IDF build apart from the regular one.
+
+**V4 console** (logs on USB Serial/JTAG; do not use the same image for KISS bridge testing). `sdkconfig.v4` has to stay in that list as its own entry. `sdkconfig.v4.console` only moves logs onto USB Serial/JTAG; it does not select the 16 MB flash.
+
+```bash
+ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.v4;sdkconfig.v4.console" \
+  CARGO_TARGET_DIR=target-console-v4 \
+  cargo build --features "firmware,board-v4-kct8103l" \
+  --target xtensa-esp32s3-espidf --release
+```
 
 ### Interop With creticulum
 

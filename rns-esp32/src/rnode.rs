@@ -12,8 +12,13 @@ use core::num::NonZeroU32;
 use esp_idf_hal::delay::TickType;
 use esp_idf_hal::gpio::{Input, InterruptType, PinDriver};
 use esp_idf_hal::task::notification::Notification;
+#[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
 use esp_idf_hal::uart::UartDriver;
+#[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+use esp_idf_sys::{self, ESP_OK};
 
+#[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+use crate::config;
 use crate::display::SharedStats;
 use crate::lora::SharedRadio;
 use crate::util::LockExt;
@@ -41,17 +46,20 @@ pub(crate) trait BridgeTransport {
     }
 }
 
-/// UART transport — wraps the existing UartDriver for USB serial bridge.
+/// UART transport — wraps the existing UartDriver for the V3 USB-UART bridge.
+#[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
 pub(crate) struct UartTransport<'a, 'b> {
     uart: &'b UartDriver<'a>,
 }
 
+#[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
 impl<'a, 'b> UartTransport<'a, 'b> {
     pub(crate) fn new(uart: &'b UartDriver<'a>) -> Self {
         Self { uart }
     }
 }
 
+#[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
 impl<'a, 'b> BridgeTransport for UartTransport<'a, 'b> {
     fn read(&self, buf: &mut [u8], timeout_ms: u32) -> usize {
         self.uart.read(buf, timeout_ms).unwrap_or_default()
@@ -78,6 +86,80 @@ pub(crate) struct BleTransport;
 impl BleTransport {
     pub(crate) fn new() -> Self {
         Self
+    }
+}
+
+/// USB Serial/JTAG on ESP32-S3 (Heltec V4 native USB-C, no CP2102).
+#[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+#[derive(Clone, Copy)]
+pub(crate) struct UsbSerialJtagTransport;
+
+#[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+impl UsbSerialJtagTransport {
+    pub(crate) fn install() -> io::Result<Self> {
+        // SAFETY: IDF driver call; buffer sizes match SERIAL_RX_BUFFER usage in poll/bridge.
+        #[allow(unsafe_code, reason = "ESP-IDF USB Serial/JTAG driver install")]
+        let err = unsafe {
+            let mut cfg = esp_idf_sys::usb_serial_jtag_driver_config_t {
+                tx_buffer_size: config::SERIAL_RX_BUFFER as u32,
+                rx_buffer_size: config::SERIAL_RX_BUFFER as u32,
+            };
+            esp_idf_sys::usb_serial_jtag_driver_install(&mut cfg)
+        };
+        if err != ESP_OK {
+            return Err(io::Error::other(format!(
+                "usb_serial_jtag_driver_install: esp_err={err}"
+            )));
+        }
+        Ok(Self)
+    }
+}
+
+/// `pdMS_TO_TICKS` is a C macro, so the bindings do not export it.
+#[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+fn ms_to_ticks(timeout_ms: u32) -> esp_idf_sys::TickType_t {
+    crate::util::ms_to_ticks(timeout_ms, esp_idf_sys::configTICK_RATE_HZ)
+}
+
+#[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+impl BridgeTransport for UsbSerialJtagTransport {
+    fn read(&self, buf: &mut [u8], timeout_ms: u32) -> usize {
+        if buf.is_empty() {
+            return 0;
+        }
+        // SAFETY: `buf` is a live mutable slice; the driver writes at most `buf.len()` bytes.
+        #[allow(unsafe_code, reason = "ESP-IDF USB Serial/JTAG read")]
+        let n = unsafe {
+            esp_idf_sys::usb_serial_jtag_read_bytes(
+                buf.as_mut_ptr().cast(),
+                buf.len() as u32,
+                ms_to_ticks(timeout_ms),
+            )
+        };
+        usize::try_from(n).unwrap_or(0)
+    }
+
+    fn write(&self, data: &[u8]) -> io::Result<()> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        // SAFETY: `data` stays valid for the call; the driver copies those bytes out.
+        #[allow(unsafe_code, reason = "ESP-IDF USB Serial/JTAG write")]
+        let n = unsafe {
+            esp_idf_sys::usb_serial_jtag_write_bytes(
+                data.as_ptr().cast(),
+                data.len(),
+                esp_idf_sys::TickType_t::MAX,
+            )
+        };
+        if usize::try_from(n).ok() == Some(data.len()) {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "USB Serial/JTAG short write while sending RNode frame",
+            ))
+        }
     }
 }
 
@@ -597,14 +679,14 @@ impl BridgeDetectState {
 
     /// Returns the frames to hand to the bridge once a host sends DETECT,
     /// answering identity queries that come without one.
-    pub(crate) fn poll(&mut self, uart: &UartDriver<'_>) -> Option<Vec<KissFrame>> {
-        let n = match uart.read(&mut self.rx_buf, DETECT_POLL_MS) {
-            Ok(n) if n > 0 => n,
-            _ => return None,
-        };
+    pub(crate) fn poll<T: BridgeTransport>(&mut self, transport: &T) -> Option<Vec<KissFrame>> {
+        let n = transport.read(&mut self.rx_buf, DETECT_POLL_MS);
+        if n == 0 {
+            return None;
+        }
         let frames = self.detector.feed(&self.rx_buf[..n], &mut self.replies);
         if !self.replies.is_empty() {
-            if let Err(err) = UartTransport::new(uart).write(&self.replies) {
+            if let Err(err) = transport.write(&self.replies) {
                 log::warn!("RNode: identity reply failed: {}", err);
             }
             self.replies.clear();

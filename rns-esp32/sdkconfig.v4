@@ -1,0 +1,7 @@
+# Heltec WiFi LoRa 32 V4: 16 MB flash, native USB-C (USB Serial/JTAG for KISS).
+
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=n
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# KISS uses the USB Serial/JTAG driver directly; do not attach the console to it.
+CONFIG_ESP_CONSOLE_NONE=y

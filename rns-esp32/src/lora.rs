@@ -1,4 +1,4 @@
-//! SX1262 LoRa radio interface for Heltec WiFi LoRa 32 V3.
+//! SX1262 LoRa radio interface for Heltec WiFi LoRa 32 V3/V4.
 //!
 //! Half-duplex: reader keeps radio in continuous RX. Writer briefly locks,
 //! switches to TX, sends, then returns to RX. Each LoRa packet = one
@@ -99,9 +99,23 @@ pub(crate) struct Radio {
     /// not yet completed as a packet.
     preamble_since: Option<std::time::Instant>,
     header_since: Option<std::time::Instant>,
+    /// V4 front-end PA / CTX: high only during TX (GPIO46 or GPIO5).
+    fem_tx: Option<PinDriver<'static, Output>>,
 }
 
 impl Radio {
+    fn fem_prepare_tx(&mut self) {
+        if let Some(pin) = self.fem_tx.as_mut() {
+            pin.set_high().ok();
+        }
+    }
+
+    fn fem_prepare_rx(&mut self) {
+        if let Some(pin) = self.fem_tx.as_mut() {
+            pin.set_low().ok();
+        }
+    }
+
     /// Wait until the BUSY pin goes low (radio ready).
     fn wait_busy(&self) {
         while self.busy.is_high() {
@@ -283,8 +297,11 @@ impl Radio {
         );
         self.write_register(REG_RX_GAIN, 0x96);
 
-        // Buffer base addresses: TX=0, RX=128
-        self.cmd(OPCODE_SET_BUFFER_BASE_ADDRESS, &[0x00, 0x80]);
+        // One 256-byte buffer, shared. The radio is half-duplex, so TX and RX
+        // both start at 0. Splitting it (RX at 128) leaves 128 bytes for a
+        // received packet, and an announce is ~168 bytes on air: the ping
+        // fits, the announce is truncated and fails the CRC.
+        self.cmd(OPCODE_SET_BUFFER_BASE_ADDRESS, &[0x00, 0x00]);
 
         // DIO1 IRQ: map TxDone + RxDone + CrcErr + Timeout to DIO1. The
         // carrier flags are latched for carrier detect but do not wake DIO1.
@@ -312,6 +329,7 @@ impl Radio {
 
     /// Enter continuous RX mode with proper packet params.
     pub(crate) fn set_rx_continuous(&mut self) {
+        self.fem_prepare_rx();
         self.set_rx_packet_params();
         // timeout = 0xFFFFFF means continuous
         self.cmd(OPCODE_SET_RX, &[0xFF, 0xFF, 0xFF]);
@@ -350,6 +368,7 @@ impl Radio {
 
         // Clear all IRQs and start TX (no timeout)
         self.clear_irq(IRQ_ALL);
+        self.fem_prepare_tx();
         self.cmd(OPCODE_SET_TX, &[0x00, 0x00, 0x00]);
 
         // Wait for TxDone or timeout
@@ -357,6 +376,7 @@ impl Radio {
         loop {
             if std::time::Instant::now() > deadline {
                 self.set_standby();
+                self.fem_prepare_rx();
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
                     "TX timeout",
@@ -370,6 +390,7 @@ impl Radio {
             thread::sleep(Duration::from_millis(1));
         }
 
+        self.fem_prepare_rx();
         Ok(())
     }
 
@@ -590,6 +611,7 @@ pub(crate) fn init(
     cs: PinDriver<'static, Output>,
     rst: PinDriver<'static, Output>,
     busy: PinDriver<'static, Input>,
+    fem_tx: Option<PinDriver<'static, Output>>,
 ) -> std::io::Result<(SharedRadio, LoRaWriter)> {
     let spi_config = spi::config::Config::new()
         .baudrate(Hertz(2_000_000))
@@ -614,6 +636,7 @@ pub(crate) fn init(
             config::LORA_BANDWIDTH,
             config::LORA_CODING_RATE,
         ),
+        fem_tx,
     };
 
     radio.reset();
