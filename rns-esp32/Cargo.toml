@@ -2,10 +2,12 @@
 name = "rns-esp32"
 version = "0.1.0"
 edition = "2021"
-description = "Reticulum LoRa transport node firmware for Heltec WiFi LoRa 32 V3"
+description = "Reticulum LoRa transport node firmware for Heltec WiFi LoRa 32 V3/V4"
 
 [features]
 default = []
+board-v4-gc1109 = []
+board-v4-kct8103l = []
 firmware = [
     "dep:embedded-graphics",
     "dep:esp-idf-hal",

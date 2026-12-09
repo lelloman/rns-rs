@@ -9,13 +9,16 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use esp_idf_hal::uart::UartDriver;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
+
+use crate::rnode::BridgeTransport;
 
 use rns_core::announce::timebase::{Admission, AnnounceTimebases, TIMEBASE_DEFERRAL_SECS};
 use rns_core::constants;
 use rns_core::packet::{PacketFlags, RawPacket};
-use rns_core::transport::types::{InterfaceId, InterfaceInfo, TransportAction, TransportConfig};
+use rns_core::transport::types::{
+    InterfaceId, InterfaceInfo, StampRequirements, TransportAction, TransportConfig,
+};
 use rns_core::transport::TransportEngine;
 use rns_crypto::identity::Identity;
 use rns_crypto::Rng as _;
@@ -119,6 +122,13 @@ impl Driver {
         // Key the engine's tables so a sender cannot grind packet hashes
         // into colliding slots.
         engine.seed_table_hashing(&mut EspRng);
+        // This node announces with no stamp. The engine default is to
+        // require one, which drops every such announce after the signature
+        // check and produces no log. Pings are plain data, so they pass.
+        engine.set_stamp_requirements(StampRequirements {
+            enforced: false,
+            ..StampRequirements::default()
+        });
         // Path requests arrive as packets for this plain destination; it must
         // be registered for the engine to deliver them.
         let path_request_dest =
@@ -253,7 +263,7 @@ impl Driver {
     }
 
     /// Run the main event loop. Blocks until bridge detected, shutdown, or disconnect.
-    pub(crate) fn run(&mut self, uart: &UartDriver<'_>) -> DriverExit {
+    pub(crate) fn run<T: BridgeTransport>(&mut self, serial: &T) -> DriverExit {
         log::info!("Driver event loop started");
         let mut detect_state = crate::rnode::BridgeDetectState::new();
 
@@ -263,7 +273,7 @@ impl Driver {
             let event = match self.rx.recv_timeout(self.event_wait()) {
                 Ok(e) => e,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if let Some(frames) = detect_state.poll(uart) {
+                    if let Some(frames) = detect_state.poll(serial) {
                         break DriverExit::BridgeRequested(frames);
                     }
                     continue;
@@ -274,9 +284,8 @@ impl Driver {
                 }
             };
 
-            // Check UART for RNode DETECT handshake after each event.
-            // This runs on every tick (~1s) so detection is responsive.
-            if let Some(frames) = detect_state.poll(uart) {
+            // Poll the host serial link for an RNode DETECT handshake after each event.
+            if let Some(frames) = detect_state.poll(serial) {
                 break DriverExit::BridgeRequested(frames);
             }
 

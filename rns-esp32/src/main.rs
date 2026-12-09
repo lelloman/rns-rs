@@ -1,4 +1,4 @@
-//! Reticulum LoRa transport node firmware for Heltec WiFi LoRa 32 V3.
+//! Reticulum LoRa transport node firmware for Heltec WiFi LoRa 32 V3/V4.
 //!
 //! Initializes hardware, generates/loads identity, starts SX1262 LoRa
 //! interface, OLED display, and runs the Reticulum transport engine event loop.
@@ -13,6 +13,11 @@ mod rng;
 mod rnode;
 
 // Shared with the library, where their items are public.
+#[allow(
+    unreachable_pub,
+    reason = "public in the library that shares this module"
+)]
+mod board;
 #[allow(
     unreachable_pub,
     reason = "public in the library that shares this module"
@@ -37,10 +42,13 @@ mod version;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
+#[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
+use esp_idf_hal::gpio::Output;
 use esp_idf_hal::gpio::{AnyIOPin, PinDriver, Pull};
 use esp_idf_hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_hal::peripherals::Peripherals;
 use esp_idf_hal::spi::{SpiDriver, SpiDriverConfig};
+#[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
 use esp_idf_hal::uart::{self, UartDriver};
 use esp_idf_hal::units::Hertz;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
@@ -133,22 +141,62 @@ fn main() {
     let dio1 = PinDriver::input(AnyIOPin::from(peripherals.pins.gpio14), Pull::Floating)
         .expect("DIO1 pin");
 
-    // Initialize LoRa radio
-    let (radio, writer) = lora::init(spi_driver, cs, rst, busy).expect("LoRa radio init");
+    // GPIO7 (LDO) and GPIO2 (CSD) match `BOARD_V4_GC1109` / `BOARD_V4_KCT8103L`
+    // and stay owned so they remain high for the life of the radio.
+    #[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+    let _fem_power = {
+        let mut ldo =
+            PinDriver::output(AnyIOPin::from(peripherals.pins.gpio7)).expect("FEM LDO pin");
+        ldo.set_high().expect("FEM LDO on");
+        let mut csd =
+            PinDriver::output(AnyIOPin::from(peripherals.pins.gpio2)).expect("FEM enable pin");
+        csd.set_high().expect("FEM enable");
+        (ldo, csd)
+    };
 
-    // Initialize UART0 for RNode serial protocol (USB-UART bridge on Heltec V3)
-    let uart_config = uart::config::Config::default()
-        .baudrate(Hertz(115200))
-        .rx_fifo_size(config::SERIAL_RX_BUFFER);
-    let uart = UartDriver::new(
-        peripherals.uart0,
-        peripherals.pins.gpio43, // TX (U0TXD on ESP32-S3)
-        peripherals.pins.gpio44, // RX (U0RXD on ESP32-S3)
-        Option::<AnyIOPin>::None,
-        Option::<AnyIOPin>::None,
-        &uart_config,
-    )
-    .expect("UART0 init");
+    // GPIO46 is `BOARD_V4_GC1109.tx_enable`: high only around SetTx.
+    #[cfg(feature = "board-v4-gc1109")]
+    let fem_tx = {
+        let mut pin =
+            PinDriver::output(AnyIOPin::from(peripherals.pins.gpio46)).expect("FEM PA pin");
+        pin.set_low().expect("FEM RX path");
+        Some(pin)
+    };
+
+    // GPIO5 is `BOARD_V4_KCT8103L.tx_enable`. Leave GPIO46 alone on this board.
+    #[cfg(feature = "board-v4-kct8103l")]
+    let fem_tx = {
+        let mut pin =
+            PinDriver::output(AnyIOPin::from(peripherals.pins.gpio5)).expect("FEM CTX pin");
+        pin.set_low().expect("FEM RX path");
+        Some(pin)
+    };
+
+    #[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
+    let fem_tx: Option<PinDriver<'static, Output>> = None;
+
+    // Initialize LoRa radio
+    let (radio, writer) = lora::init(spi_driver, cs, rst, busy, fem_tx).expect("LoRa radio init");
+
+    #[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
+    let uart = {
+        // UART0 + CP2102 USB bridge on Heltec V3
+        let uart_config = uart::config::Config::default()
+            .baudrate(Hertz(115200))
+            .rx_fifo_size(config::SERIAL_RX_BUFFER);
+        UartDriver::new(
+            peripherals.uart0,
+            peripherals.pins.gpio43,
+            peripherals.pins.gpio44,
+            Option::<AnyIOPin>::None,
+            Option::<AnyIOPin>::None,
+            &uart_config,
+        )
+        .expect("UART0 init")
+    };
+
+    #[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+    let usb_serial = rnode::UsbSerialJtagTransport::install().expect("USB Serial/JTAG init");
 
     // Create event channel (lives for the entire program)
     let (tx, rx) = mpsc::channel();
@@ -247,7 +295,11 @@ fn main() {
         }
 
         // Run the driver event loop (blocks until bridge detected, shutdown, or disconnect)
-        let exit = driver_inst.run(&uart);
+        #[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
+        let exit = driver_inst.run(&rnode::UartTransport::new(&uart));
+
+        #[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+        let exit = driver_inst.run(&usb_serial);
 
         // Signal mode-specific threads to stop
         shutdown.store(true, Ordering::SeqCst);
@@ -261,15 +313,24 @@ fn main() {
                     s.set_mode(display::Mode::Bridge);
                 }
 
-                // Run bridge mode with UART transport (blocks until idle timeout)
-                let transport = rnode::UartTransport::new(&uart);
+                #[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
                 let bridge = rnode::RNodeBridge::new(
                     radio.clone(),
-                    transport,
+                    rnode::UartTransport::new(&uart),
                     dio1,
                     Some(display_stats.clone()),
                     pending_frames,
                 );
+
+                #[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+                let bridge = rnode::RNodeBridge::new(
+                    radio.clone(),
+                    usb_serial,
+                    dio1,
+                    Some(display_stats.clone()),
+                    pending_frames,
+                );
+
                 let (bridge_exit, bridge_dio1) = bridge.run();
                 dio1 = bridge_dio1;
 

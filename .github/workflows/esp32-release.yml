@@ -73,6 +73,9 @@ jobs:
           key: esp32-build-${{ hashFiles('rns-esp32/Cargo.lock', 'rns-esp32/sdkconfig.defaults') }}
           restore-keys: esp32-build-
 
+      # V3 image for 8 MB flash. A Heltec V4 image is a separate feature
+      # build (board-v4-gc1109 or board-v4-kct8103l, plus sdkconfig.v4)
+      # and is not published here.
       - name: Build firmware
         working-directory: rns-esp32
         run: cargo build --locked --features firmware --target xtensa-esp32s3-espidf --release
