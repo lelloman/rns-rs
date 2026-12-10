@@ -61,6 +61,8 @@ pub(crate) struct DisplayStats {
     pub(crate) active_sf: u8,
     pub(crate) active_cr: u8,
     pub(crate) active_power: i8,
+    /// SSD1306 contrast (`CMD_DISP_INT` / `rnodeconf -D`), default brightest.
+    pub(crate) display_intensity: u8,
     /// Temporary status message (shown for a few refresh cycles then cleared).
     status: Option<String>,
     status_ttl: u8,
@@ -87,9 +89,14 @@ impl DisplayStats {
             active_sf: crate::config::LORA_SPREADING_FACTOR,
             active_cr: crate::config::LORA_CODING_RATE,
             active_power: crate::config::LORA_TX_POWER,
+            display_intensity: 0xFF,
             status: None,
             status_ttl: 0,
         }
+    }
+
+    pub(crate) fn set_display_intensity(&mut self, intensity: u8) {
+        self.display_intensity = intensity;
     }
 
     fn num_pages(&self) -> u8 {
@@ -139,6 +146,11 @@ impl DisplayStats {
 
 pub(crate) type SharedStats = Arc<Mutex<DisplayStats>>;
 
+/// Map an RNode display-intensity byte to SSD1306 contrast (pre-charge 2, as `BRIGHTEST`).
+fn intensity_to_brightness(intensity: u8) -> Brightness {
+    Brightness::custom(2, intensity)
+}
+
 /// Initialize the OLED display.
 pub(crate) fn init(
     mut i2c: I2cDriver<'static>,
@@ -181,7 +193,7 @@ pub(crate) fn init(
     match display.init() {
         Ok(()) => {
             let _ = display.set_display_on(true);
-            let _ = display.set_brightness(Brightness::BRIGHTEST);
+            let _ = display.set_brightness(intensity_to_brightness(0xFF));
             display.clear_buffer();
             let _ = display.flush();
             log::info!("OLED display initialized and cleared");
@@ -403,10 +415,16 @@ fn render(display: &mut Display, stats: &DisplayStats) -> bool {
 /// Display refresh loop. Run in a dedicated thread.
 pub(crate) fn refresh_loop(mut display: Display, stats: SharedStats) {
     let mut display_on = true;
+    let mut applied_intensity = None::<u8>;
 
     loop {
         {
             let mut s = stats.locked();
+            if applied_intensity != Some(s.display_intensity) {
+                let _ =
+                    display.set_brightness(intensity_to_brightness(s.display_intensity));
+                applied_intensity = Some(s.display_intensity);
+            }
             let should_be_on = render(&mut display, &s);
             s.tick_status();
 

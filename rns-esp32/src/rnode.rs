@@ -25,6 +25,7 @@ use crate::util::LockExt;
 use crate::version;
 use rns_esp32::channel::{airtime_limit, ChannelMonitor, TxChannel};
 use rns_esp32::protocol::{
+    CMD_DISP_INT,
     channel_stats_frame, csma_stats_frame, identity_reply, kiss_encode, packet_count_frame,
     phy_stats_frame, reception_stat_frames, validate_radio_config, ChannelReport, DetectBuffer,
     KissDecoder, KissFrame, RadioConfig, CMD_BANDWIDTH, CMD_CR, CMD_DATA, CMD_DETECT,
@@ -488,6 +489,17 @@ impl<T: BridgeTransport> RNodeBridge<T> {
             CMD_STAT_TX => {
                 self.transport
                     .write(&packet_count_frame(CMD_STAT_TX, self.tx_count))?;
+            }
+            CMD_DISP_INT => {
+                if !frame.data.is_empty() {
+                    let intensity = frame.data[0];
+                    log::info!("RNode: set display intensity {}", intensity);
+                    if let Some(ref stats) = self.stats {
+                        stats.locked().set_display_intensity(intensity);
+                    }
+                    let resp = kiss_encode(CMD_DISP_INT, &[intensity]);
+                    self.transport.write(&resp)?;
+                }
             }
             CMD_DATA => {
                 if !frame.data.is_empty() {
