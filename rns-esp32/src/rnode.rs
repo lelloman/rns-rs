@@ -24,6 +24,8 @@ use crate::lora::SharedRadio;
 use crate::util::LockExt;
 use crate::version;
 use rns_esp32::channel::{airtime_limit, ChannelMonitor, TxChannel};
+use rns_esp32::power::kiss_battery_temp_frames;
+use rns_esp32::power_hw::{latest_reading, tick_power_sample, SharedPower};
 use rns_esp32::protocol::{
     CMD_DISP_INT,
     channel_stats_frame, csma_stats_frame, identity_reply, kiss_encode, packet_count_frame,
@@ -234,6 +236,7 @@ pub(crate) struct RNodeBridge<T: BridgeTransport> {
     epoch: Instant,
     /// KISS decoder for the host's bytes.
     decoder: KissDecoder,
+    power: Option<SharedPower>,
 }
 
 impl<T: BridgeTransport> RNodeBridge<T> {
@@ -243,6 +246,7 @@ impl<T: BridgeTransport> RNodeBridge<T> {
         dio1: PinDriver<'static, Input>,
         stats: Option<SharedStats>,
         pending_frames: Vec<KissFrame>,
+        power: Option<SharedPower>,
     ) -> Self {
         Self {
             radio,
@@ -250,6 +254,7 @@ impl<T: BridgeTransport> RNodeBridge<T> {
             dio1,
             stats,
             pending_frames,
+            power,
             pending_freq: None,
             pending_bw: None,
             pending_sf: None,
@@ -577,6 +582,21 @@ impl<T: BridgeTransport> RNodeBridge<T> {
         let (airtime_short, _) = self.tx.airtime(now);
         if self.monitor.sample(now, carrier, rssi, airtime_short) {
             self.report_channel_stats()?;
+            self.report_pmu()?;
+        }
+        Ok(())
+    }
+
+    fn report_pmu(&mut self) -> io::Result<()> {
+        let Some(ref power) = self.power else {
+            return Ok(());
+        };
+        tick_power_sample(power);
+        let Some(reading) = latest_reading(power) else {
+            return Ok(());
+        };
+        for frame in kiss_battery_temp_frames(reading) {
+            self.transport.write(&frame)?;
         }
         Ok(())
     }

@@ -7,6 +7,9 @@ pub mod control;
 pub mod identity_store;
 pub mod ifac;
 pub mod modem;
+pub mod power;
+#[cfg(feature = "firmware")]
+pub mod power_hw;
 pub mod protocol;
 #[cfg(test)]
 mod sdkconfig_list;

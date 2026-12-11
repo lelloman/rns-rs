@@ -12,8 +12,10 @@ const MAX_CONTROL_IDENTITIES: usize = 3;
 /// reply to CMD_FW_VERSION; this crate's own version is in CMD_FW_DETAIL.
 /// 1.52 is the oldest level upstream's RNodeInterface accepts. The bridge
 /// meets what hosts rely on at that level: detection, configuration echoes,
-/// staying up until LEAVE, listen before talk, enforced airtime limits and
-/// per-packet RSSI/SNR. It does not answer the optional statistics commands.
+/// staying up until LEAVE, listen before talk, enforced airtime limits,
+/// per-packet RSSI/SNR, and channel / airtime / noise-floor statistics. On
+/// Heltec boards it also answers `CMD_STAT_BAT` and `CMD_STAT_TEMP` on the
+/// channel-stats cadence once the battery sampler is ready.
 const RNODE_PROTOCOL: (u8, u8) = (1, 52);
 
 fn main() -> Result<(), String> {
