@@ -7,6 +7,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use esp_idf_hal::delay::Ets;
 use esp_idf_hal::gpio::PinDriver;
 use esp_idf_sys::{
     adc_atten_t_ADC_ATTEN_DB_11, adc_channel_t_ADC_CHANNEL_0, adc_oneshot_chan_cfg_t,
@@ -16,6 +17,11 @@ use esp_idf_sys::{
 
 use crate::board::BOARD_BATTERY_ACTIVE;
 use crate::power::{BatteryTracker, NodeStatusReading};
+
+/// Time for the divider output to settle after GPIO37 switches it on.
+const DIVIDER_SETTLE_US: u32 = 1_000;
+/// ADC reads averaged into one battery sample.
+const ADC_READS_PER_SAMPLE: u32 = 8;
 
 #[derive(Debug)]
 pub struct PowerState {
@@ -98,9 +104,13 @@ impl HeltecPowerSampler {
 
     pub fn sample(&mut self, state: &mut PowerState) {
         set_divider_enabled(&mut self.ctrl, true, self.ctrl_active_high);
-        let raw = read_adc(self.adc);
+        // Let the divider output settle before sampling it.
+        Ets::delay_us(DIVIDER_SETTLE_US);
+        let raw = read_adc_average(self.adc);
         set_divider_enabled(&mut self.ctrl, false, self.ctrl_active_high);
-        state.tracker.push_adc_count(raw);
+        if let Some(raw) = raw {
+            state.tracker.push_adc_count(raw);
+        }
 
         let temp_c = self.read_temperature_c();
         state.reading = NodeStatusReading::from_tracker(&state.tracker, temp_c);
@@ -127,14 +137,24 @@ fn install_adc() -> adc_oneshot_unit_handle_t {
     handle
 }
 
-fn read_adc(handle: adc_oneshot_unit_handle_t) -> u16 {
+fn read_adc(handle: adc_oneshot_unit_handle_t) -> Option<u16> {
     let mut raw = 0_i32;
     // SAFETY: channel was configured at install.
     let err = unsafe { adc_oneshot_read(handle, adc_channel_t_ADC_CHANNEL_0, &mut raw) };
-    if err != ESP_OK {
-        return 0;
+    (err == ESP_OK).then(|| raw.clamp(0, 4095) as u16)
+}
+
+/// Mean of several reads, ignoring failed ones; `None` if all failed.
+fn read_adc_average(handle: adc_oneshot_unit_handle_t) -> Option<u16> {
+    let mut sum = 0_u32;
+    let mut count = 0_u32;
+    for _ in 0..ADC_READS_PER_SAMPLE {
+        if let Some(raw) = read_adc(handle) {
+            sum += u32::from(raw);
+            count += 1;
+        }
     }
-    raw.clamp(0, 4095) as u16
+    (count > 0).then(|| (sum / count) as u16)
 }
 
 fn set_divider_enabled(

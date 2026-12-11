@@ -27,10 +27,9 @@ use rns_esp32::channel::{airtime_limit, ChannelMonitor, TxChannel};
 use rns_esp32::power::kiss_battery_temp_frames;
 use rns_esp32::power_hw::{latest_reading, tick_power_sample, SharedPower};
 use rns_esp32::protocol::{
-    CMD_DISP_INT,
     channel_stats_frame, csma_stats_frame, identity_reply, kiss_encode, packet_count_frame,
     phy_stats_frame, reception_stat_frames, validate_radio_config, ChannelReport, DetectBuffer,
-    KissDecoder, KissFrame, RadioConfig, CMD_BANDWIDTH, CMD_CR, CMD_DATA, CMD_DETECT,
+    KissDecoder, KissFrame, RadioConfig, CMD_BANDWIDTH, CMD_CR, CMD_DATA, CMD_DETECT, CMD_DISP_INT,
     CMD_FREQUENCY, CMD_FW_DETAIL, CMD_FW_VERSION, CMD_LEAVE, CMD_LT_ALOCK, CMD_MCU, CMD_PLATFORM,
     CMD_RADIO_STATE, CMD_READY, CMD_SF, CMD_STAT_RX, CMD_STAT_TX, CMD_ST_ALOCK, CMD_TXPOWER,
     DETECT_REQ, DETECT_RESP, RADIO_STATE_ON,

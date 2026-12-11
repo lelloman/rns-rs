@@ -77,7 +77,7 @@ When a PC connects via USB serial and sends an RNode DETECT handshake, the devic
 - Enforces the host's short- and long-term airtime limits (`airtime_limit_short` / `airtime_limit_long`)
 - Stays in bridge mode once the host has switched the radio on, until the host sends LEAVE, a BLE host disconnects or the board resets; before that, 30 seconds without host serial activity reverts it to standalone mode
 - Reports radio statistics as RNode firmware does: channel load, airtime, noise floor and interference about once a second (`CMD_STAT_CHTM`), the PHY timing when the radio comes on (`CMD_STAT_PHYPRM`), the CSMA contention window when it changes (`CMD_STAT_CSMA`), and packet counts on request (`CMD_STAT_RX` / `CMD_STAT_TX`)
-- Samples the Heltec battery divider (GPIO1/GPIO37) and the ESP32-S3 die temperature about once a second in bridge mode, and emits RNode KISS `CMD_STAT_BAT` (0x27) and `CMD_STAT_TEMP` (0x29) on that cadence once seven ADC samples exist
+- Samples the Heltec battery divider (GPIO1/GPIO37) and the ESP32-S3 die temperature about once a second in bridge mode, and emits RNode KISS `CMD_STAT_BAT` (0x27) and `CMD_STAT_TEMP` (0x29) on that cadence after ten seconds of readings. The percentage comes from the averaged divider voltage; charging, discharging or charged is judged from how that voltage moves over the last few minutes, so it reads unknown for the first minute, and it stays unknown when no cell is detected
 - Answers `CMD_DISP_INT` (0x45) in bridge mode so `rnodeconf -D` / `--display` adjusts OLED contrast (0–255); not persisted across reboot unless you save device config elsewhere
 
 Use the `rnode_lora` example from `rns-net` to connect from a PC:
@@ -291,7 +291,7 @@ main.rs         - Hardware init, thread spawning, mode switching
 ├── display.rs  - SSD1306 OLED rendering
 ├── button.rs   - GPIO0 button with gesture detection
 ├── driver.rs   - Event loop, TransportEngine integration
-├── power.rs    - Battery math and KISS telemetry frames
+├── power.rs    - Battery estimate and KISS telemetry frames
 ├── power_hw.rs - ADC / die-temperature sampling (firmware)
 ├── ifac.rs     - Interface Access Code crypto
 ├── rng.rs      - Hardware RNG wrapper
