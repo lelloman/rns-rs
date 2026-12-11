@@ -2,10 +2,12 @@
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 
 # Custom partition table with larger app partition (4MB - 64KB).
-# Relative to the ESP-IDF cmake build dir:
-# target/<triple>/<profile>/build/esp-idf-sys/<hash>/out/build
+# ESP-IDF resolves this relative to the project directory esp-idf-sys
+# generates, <target-dir>/<triple>/<profile>/build/esp-idf-sys-<hash>/out,
+# so six levels up is this crate's directory. That holds for any target
+# directory directly inside rns-esp32/ (target, target-v4).
 CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../../../../../partitions.csv"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../../../../partitions.csv"
 
 # Enable SPI
 CONFIG_SPI_MASTER_IN_IRAM=y
