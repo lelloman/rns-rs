@@ -21,7 +21,9 @@ pub const CMD_STAT_RSSI: u8 = 0x23;
 pub const CMD_STAT_SNR: u8 = 0x24;
 pub const CMD_STAT_CHTM: u8 = 0x25;
 pub const CMD_STAT_PHYPRM: u8 = 0x26;
+pub const CMD_STAT_BAT: u8 = 0x27;
 pub const CMD_STAT_CSMA: u8 = 0x28;
+pub const CMD_STAT_TEMP: u8 = 0x29;
 /// OLED contrast (0–255), as upstream RNode firmware and `rnodeconf -D`.
 pub const CMD_DISP_INT: u8 = 0x45;
 pub const CMD_PLATFORM: u8 = 0x48;

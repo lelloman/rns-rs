@@ -17,11 +17,6 @@ mod rnode;
     unreachable_pub,
     reason = "public in the library that shares this module"
 )]
-mod board;
-#[allow(
-    unreachable_pub,
-    reason = "public in the library that shares this module"
-)]
 mod config;
 #[allow(
     unreachable_pub,
@@ -255,6 +250,21 @@ fn main() {
     }
     driver_inst.add_interface(interface_id, writer, ifac);
 
+    let battery_ctrl_active_high = {
+        let input = PinDriver::input(AnyIOPin::from(peripherals.pins.gpio37), Pull::Floating)
+            .expect("battery ctrl detect");
+        !input.is_high()
+    };
+    #[allow(
+        unsafe_code,
+        reason = "GPIO37 reclaimed after boot-time polarity detect"
+    )]
+    // SAFETY: GPIO37 was sampled as input above; steal reclaims it for battery-divider control.
+    let battery_ctrl = PinDriver::output(unsafe { AnyIOPin::steal(37) }).expect("battery ctrl");
+    let power_sampler =
+        rns_esp32::power_hw::HeltecPowerSampler::new(battery_ctrl, battery_ctrl_active_high);
+    let shared_power = rns_esp32::power_hw::shared_power(Some(power_sampler));
+
     // Initialize BLE NUS (NimBLE host stack + GATT service). Does not start advertising.
     ble::init(&format!("RNS-{}", &identity_hex[..8]));
 
@@ -320,6 +330,7 @@ fn main() {
                     dio1,
                     Some(display_stats.clone()),
                     pending_frames,
+                    Some(shared_power.clone()),
                 );
 
                 #[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
@@ -329,6 +340,7 @@ fn main() {
                     dio1,
                     Some(display_stats.clone()),
                     pending_frames,
+                    Some(shared_power.clone()),
                 );
 
                 let (bridge_exit, bridge_dio1) = bridge.run();
@@ -393,6 +405,7 @@ fn main() {
                     dio1,
                     Some(display_stats.clone()),
                     Vec::new(),
+                    Some(shared_power.clone()),
                 );
                 let (bridge_exit, bridge_dio1) = bridge.run();
                 dio1 = bridge_dio1;

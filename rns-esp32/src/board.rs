@@ -5,6 +5,10 @@
 
 //! Heltec WiFi LoRa 32 board profiles (V3 default, V4.2 GC1109, V4.3.1 KCT8103L).
 
+use crate::power::ADC_SCALE_V3;
+#[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+use crate::power::ADC_SCALE_V4;
+
 /// GPIO lines for an external front-end module (FEM) on Heltec V4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BoardFem {
@@ -16,6 +20,32 @@ pub struct BoardFem {
     /// (KCT8103L CTX). Low during RX so the LNA stays in circuit.
     pub tx_enable: Option<i32>,
 }
+
+/// GPIO lines for the Heltec battery voltage divider.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoardBattery {
+    pub sense: i32,
+    pub ctrl: i32,
+    /// Volts per ADC count (12-bit, 11 dB attenuation).
+    pub adc_scale: f32,
+}
+
+/// Heltec V3/V4 battery sense on GPIO1, divider enable on GPIO37.
+pub const BOARD_BATTERY_HELTEC: BoardBattery = BoardBattery {
+    sense: 1,
+    ctrl: 37,
+    adc_scale: ADC_SCALE_V3,
+};
+
+#[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
+pub const BOARD_BATTERY_ACTIVE: BoardBattery = BoardBattery {
+    sense: 1,
+    ctrl: 37,
+    adc_scale: ADC_SCALE_V4,
+};
+
+#[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
+pub const BOARD_BATTERY_ACTIVE: BoardBattery = BOARD_BATTERY_HELTEC;
 
 /// Heltec WiFi LoRa 32 V3: SX1262 is wired directly; no external FEM GPIOs.
 pub const BOARD_V3: BoardFem = BoardFem {
