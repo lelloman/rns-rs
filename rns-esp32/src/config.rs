@@ -5,12 +5,11 @@
 
 //! Hardcoded LoRa radio parameters for Heltec WiFi LoRa 32 (V3/V4) + SX1262.
 
-// Must match `STANDALONE_DEFAULT_TX_POWER_*` in `board.rs` (config is shared by the lib and the binary crate root).
 #[cfg(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l"))]
-const DEFAULT_LORA_TX_POWER: i64 = 5;
+const DEFAULT_LORA_TX_POWER: i64 = crate::board::STANDALONE_DEFAULT_TX_POWER_V4 as i64;
 
 #[cfg(not(any(feature = "board-v4-gc1109", feature = "board-v4-kct8103l")))]
-const DEFAULT_LORA_TX_POWER: i64 = 14;
+const DEFAULT_LORA_TX_POWER: i64 = crate::board::STANDALONE_DEFAULT_TX_POWER_V3 as i64;
 
 /// A decimal number from a build-time environment variable, or `default`
 /// when it is not set. An invalid number fails the build.

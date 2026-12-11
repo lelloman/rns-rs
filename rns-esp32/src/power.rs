@@ -1,12 +1,10 @@
-//! Heltec battery math and RNode KISS telemetry frames.
+//! Battery estimate and RNode KISS telemetry frames.
+//!
+//! The estimate is built from the divider voltage alone: an exponential
+//! average of the readings, a state-of-charge table for a single Li-ion cell,
+//! and the direction the average has moved over the last few minutes.
 
 use crate::protocol::{kiss_encode, CMD_STAT_BAT, CMD_STAT_TEMP};
-
-pub const BAT_SAMPLE_WINDOW: usize = 7;
-const BAT_V_MIN: f32 = 3.05;
-const BAT_V_MAX: f32 = 4.0;
-const BAT_V_FLOAT: f32 = 4.33;
-const PMU_SCV_RESET_INTERVAL: u32 = 3;
 
 /// RNode `CMD_STAT_BAT` state bytes.
 pub const BATTERY_STATE_UNKNOWN: u8 = 0;
@@ -14,128 +12,162 @@ pub const BATTERY_STATE_DISCHARGING: u8 = 1;
 pub const BATTERY_STATE_CHARGING: u8 = 2;
 pub const BATTERY_STATE_CHARGED: u8 = 3;
 
-/// Voltage scale factor: ADC count to volts (Heltec V3).
-pub const ADC_SCALE_V3: f32 = 0.004_1;
-/// Voltage scale factor: ADC count to volts (Heltec V4).
-pub const ADC_SCALE_V4: f32 = 0.004_18;
+/// Readings taken before the first estimate is reported.
+const WARMUP_READINGS: u32 = 10;
+/// Weight of a new reading in the voltage average.
+const SMOOTHING: f32 = 1.0 / 16.0;
+/// Below this average the divider is not seeing a cell.
+const ABSENT_BELOW_V: f32 = 2.5;
+/// Above this average the divider sees the charger output, not a cell.
+const ABSENT_ABOVE_V: f32 = 4.45;
+/// Average step between consecutive readings above which the voltage is the
+/// charger hunting with no cell attached rather than a cell.
+const ABSENT_JITTER_V: f32 = 0.12;
+/// Readings between two entries of the trend history (about 30 s at 1 Hz).
+const TREND_INTERVAL: u32 = 30;
+/// Trend history length: 11 entries cover about five minutes.
+const TREND_LEN: usize = 11;
+/// Entries needed before the trend is used.
+const TREND_MIN_LEN: usize = 3;
+/// Change of the average across the trend history that counts as a trend.
+const TREND_THRESHOLD_V: f32 = 0.010;
+/// With a flat voltage at or above this, the charger is holding a full cell.
+const FULL_V: f32 = 4.15;
 
-/// Rolling battery estimate and charge-state trend (MicroReticulum Heltec path).
+/// Resting voltage to state of charge for a single Li-ion / LiPo cell,
+/// interpolated linearly between points.
+const CHARGE_CURVE: [(f32, f32); 10] = [
+    (3.30, 0.0),
+    (3.50, 5.0),
+    (3.65, 15.0),
+    (3.72, 30.0),
+    (3.78, 45.0),
+    (3.85, 60.0),
+    (3.95, 75.0),
+    (4.05, 88.0),
+    (4.15, 97.0),
+    (4.20, 100.0),
+];
+
+/// Percentage for an average cell voltage.
+fn charge_percent(volts: f32) -> f32 {
+    let (first_v, first_pct) = CHARGE_CURVE[0];
+    if volts <= first_v {
+        return first_pct;
+    }
+    for pair in CHARGE_CURVE.windows(2) {
+        let (lo_v, lo_pct) = pair[0];
+        let (hi_v, hi_pct) = pair[1];
+        if volts <= hi_v {
+            return lo_pct + (volts - lo_v) / (hi_v - lo_v) * (hi_pct - lo_pct);
+        }
+    }
+    100.0
+}
+
+/// Battery estimate fed with one divider reading about once a second.
 #[derive(Clone, Debug)]
 pub struct BatteryTracker {
+    /// Volts per raw ADC count.
     scale: f32,
-    voltage_samples: [f32; BAT_SAMPLE_WINDOW],
-    percent_samples: [f32; BAT_SAMPLE_WINDOW],
-    sample_count: u32,
-    ready: bool,
-    pub voltage: f32,
-    pub percent: f32,
-    pub state: u8,
-    bat_delay_v: f32,
-    bat_state_change_v: f32,
-    bat_voltage_dropping: bool,
-    pmu_sc: u32,
-    pmu_charged_ascertain: u32,
+    readings: u32,
+    average_v: f32,
+    last_v: f32,
+    jitter_v: f32,
+    trend: [f32; TREND_LEN],
+    trend_len: usize,
+    state: u8,
 }
 
 impl BatteryTracker {
     pub fn new(scale: f32) -> Self {
         Self {
             scale,
-            voltage_samples: [0.0; BAT_SAMPLE_WINDOW],
-            percent_samples: [0.0; BAT_SAMPLE_WINDOW],
-            sample_count: 0,
-            ready: false,
-            voltage: 0.0,
-            percent: 0.0,
+            readings: 0,
+            average_v: 0.0,
+            last_v: 0.0,
+            jitter_v: 0.0,
+            trend: [0.0; TREND_LEN],
+            trend_len: 0,
             state: BATTERY_STATE_UNKNOWN,
-            bat_delay_v: 0.0,
-            bat_state_change_v: 0.0,
-            bat_voltage_dropping: false,
-            pmu_sc: 0,
-            pmu_charged_ascertain: 0,
         }
     }
 
-    /// Push one 12-bit ADC reading (0–4095).
+    /// Push one raw 12-bit ADC reading.
     pub fn push_adc_count(&mut self, raw: u16) {
-        let measurement = f32::from(raw) * self.scale;
-        self.push_voltage(measurement);
+        self.push_voltage(f32::from(raw) * self.scale);
     }
 
-    pub(crate) fn push_voltage(&mut self, measurement: f32) {
-        let idx = (self.sample_count as usize) % BAT_SAMPLE_WINDOW;
-        self.voltage_samples[idx] = measurement;
-        let pct = ((measurement - BAT_V_MIN) / (BAT_V_MAX - BAT_V_MIN)) * 100.0;
-        self.percent_samples[idx] = pct;
-
-        self.sample_count = self.sample_count.saturating_add(1);
-        if !self.ready && self.sample_count >= BAT_SAMPLE_WINDOW as u32 {
-            self.ready = true;
+    pub(crate) fn push_voltage(&mut self, volts: f32) {
+        if self.readings == 0 {
+            self.average_v = volts;
+        } else {
+            self.average_v += (volts - self.average_v) * SMOOTHING;
+            self.jitter_v += ((volts - self.last_v).abs() - self.jitter_v) * SMOOTHING;
         }
-        if !self.ready {
+        self.last_v = volts;
+        self.readings = self.readings.saturating_add(1);
+
+        if self.readings.is_multiple_of(TREND_INTERVAL) {
+            if self.trend_len == TREND_LEN {
+                self.trend.copy_within(1.., 0);
+                self.trend_len -= 1;
+            }
+            self.trend[self.trend_len] = self.average_v;
+            self.trend_len += 1;
+            self.update_state();
+        }
+    }
+
+    fn update_state(&mut self) {
+        if !self.present() {
+            self.state = BATTERY_STATE_UNKNOWN;
             return;
         }
-
-        self.voltage = self.voltage_samples.iter().sum::<f32>() / BAT_SAMPLE_WINDOW as f32;
-        self.percent = self.percent_samples.iter().sum::<f32>() / BAT_SAMPLE_WINDOW as f32;
-        self.percent = self.percent.clamp(0.0, 100.0);
-
-        if self.bat_delay_v == 0.0 {
-            self.bat_delay_v = self.voltage;
+        if self.trend_len < TREND_MIN_LEN {
+            return;
         }
-        if self.bat_state_change_v == 0.0 {
-            self.bat_state_change_v = self.voltage;
-        }
-
-        if self
-            .sample_count
-            .is_multiple_of(BAT_SAMPLE_WINDOW as u32)
-        {
-            self.pmu_sc = self.pmu_sc.wrapping_add(1);
-            let bat_delay_diff = self.voltage - self.bat_state_change_v;
-
-            if self.voltage < self.bat_delay_v && self.voltage < BAT_V_FLOAT {
-                if !self.bat_voltage_dropping {
-                    if bat_delay_diff < -0.008 {
-                        self.bat_voltage_dropping = true;
-                        self.bat_state_change_v = self.voltage;
-                    }
-                } else if self.pmu_sc.is_multiple_of(PMU_SCV_RESET_INTERVAL) {
-                    self.bat_state_change_v = self.voltage;
-                }
-            } else if self.bat_voltage_dropping && bat_delay_diff > 0.01 {
-                self.bat_voltage_dropping = false;
-                self.bat_state_change_v = self.voltage;
-            }
-
-            self.bat_delay_v = self.voltage;
-        }
-
-        if self.bat_voltage_dropping && self.voltage < BAT_V_FLOAT {
-            self.state = BATTERY_STATE_DISCHARGING;
-            self.pmu_charged_ascertain = 0;
+        let change = self.trend[self.trend_len - 1] - self.trend[0];
+        self.state = if change > TREND_THRESHOLD_V {
+            BATTERY_STATE_CHARGING
+        } else if change < -TREND_THRESHOLD_V || self.average_v < FULL_V {
+            // A charger raises the voltage faster than any load lowers it, so
+            // a flat voltage short of full means a light load, not charging.
+            BATTERY_STATE_DISCHARGING
         } else {
-            self.pmu_charged_ascertain = self.pmu_charged_ascertain.saturating_add(1);
-            if self.pmu_charged_ascertain >= 8 {
-                if self.percent < 100.0 {
-                    self.state = BATTERY_STATE_CHARGING;
-                } else {
-                    self.state = BATTERY_STATE_CHARGED;
-                }
-            }
-        }
+            BATTERY_STATE_CHARGED
+        };
     }
 
     pub fn ready(&self) -> bool {
-        self.ready
+        self.readings >= WARMUP_READINGS
+    }
+
+    /// Whether the readings look like a cell is attached.
+    pub fn present(&self) -> bool {
+        self.ready()
+            && (ABSENT_BELOW_V..=ABSENT_ABOVE_V).contains(&self.average_v)
+            && self.jitter_v < ABSENT_JITTER_V
+    }
+
+    /// RNode battery state byte; unknown while no cell is detected.
+    pub fn state(&self) -> u8 {
+        if self.present() {
+            self.state
+        } else {
+            BATTERY_STATE_UNKNOWN
+        }
     }
 
     pub fn percent_u8(&self) -> u8 {
-        self.percent.round().clamp(0.0, 100.0) as u8
+        if !self.present() {
+            return 0;
+        }
+        charge_percent(self.average_v).round().clamp(0.0, 100.0) as u8
     }
 
     pub fn millivolts(&self) -> u16 {
-        (self.voltage * 1000.0).round().clamp(0.0, 65_535.0) as u16
+        (self.average_v * 1000.0).round().clamp(0.0, 65_535.0) as u16
     }
 }
 
@@ -153,7 +185,7 @@ impl NodeStatusReading {
             return None;
         }
         Some(Self {
-            battery_state: tracker.state,
+            battery_state: tracker.state(),
             battery_percent: tracker.percent_u8(),
             temperature_c,
             millivolts: tracker.millivolts(),
@@ -181,44 +213,100 @@ pub fn kiss_battery_temp_frames(reading: NodeStatusReading) -> Vec<Vec<u8>> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn seven_samples_before_ready() {
-        let mut t = BatteryTracker::new(ADC_SCALE_V4);
-        for _ in 0..6 {
-            t.push_adc_count(900);
-            assert!(!t.ready());
+    fn feed(tracker: &mut BatteryTracker, volts: f32, readings: u32) {
+        for _ in 0..readings {
+            tracker.push_voltage(volts);
         }
-        t.push_adc_count(900);
-        assert!(t.ready());
+    }
+
+    /// Feed a linear ramp from `from` to `to`.
+    fn ramp(tracker: &mut BatteryTracker, from: f32, to: f32, readings: u32) {
+        for i in 0..readings {
+            tracker.push_voltage(from + (to - from) * i as f32 / readings as f32);
+        }
     }
 
     #[test]
-    fn percent_maps_between_3_05_and_4_0_volts() {
-        let mut t = BatteryTracker::new(ADC_SCALE_V4);
-        let mid_volts = (BAT_V_MIN + BAT_V_MAX) / 2.0;
-        let counts = [mid_volts / ADC_SCALE_V4; BAT_SAMPLE_WINDOW];
-        for c in counts {
-            t.push_adc_count(c.round() as u16);
+    fn not_ready_during_warmup() {
+        let mut t = BatteryTracker::new(0.001);
+        for _ in 0..WARMUP_READINGS - 1 {
+            t.push_adc_count(3800);
+            assert!(!t.ready());
         }
-        assert!(t.percent > 48.0 && t.percent < 52.0);
+        t.push_adc_count(3800);
+        assert!(t.ready());
+        assert!((t.millivolts() as i32 - 3800).abs() <= 1);
+    }
+
+    #[test]
+    fn percent_follows_the_charge_curve() {
+        assert_eq!(charge_percent(3.0), 0.0);
+        assert_eq!(charge_percent(4.3), 100.0);
+        assert!((charge_percent(3.75) - 37.5).abs() < 0.01);
+        let mut t = BatteryTracker::new(1.0);
+        feed(&mut t, 3.85, 20);
+        assert_eq!(t.percent_u8(), 60);
+    }
+
+    #[test]
+    fn state_unknown_until_trend_history_fills() {
+        let mut t = BatteryTracker::new(1.0);
+        feed(&mut t, 3.8, TREND_INTERVAL * (TREND_MIN_LEN as u32 - 1));
+        assert_eq!(t.state(), BATTERY_STATE_UNKNOWN);
+        feed(&mut t, 3.8, TREND_INTERVAL);
+        assert_ne!(t.state(), BATTERY_STATE_UNKNOWN);
     }
 
     #[test]
     fn falling_voltage_is_discharging() {
-        let mut t = BatteryTracker::new(ADC_SCALE_V4);
-        let high = 3.9_f32;
-        let low = 3.5_f32;
-        for _ in 0..4 {
-            for _ in 0..BAT_SAMPLE_WINDOW {
-                t.push_voltage(high);
-            }
+        let mut t = BatteryTracker::new(1.0);
+        ramp(&mut t, 4.0, 3.9, 300);
+        assert_eq!(t.state(), BATTERY_STATE_DISCHARGING);
+    }
+
+    #[test]
+    fn flat_voltage_below_full_is_discharging() {
+        let mut t = BatteryTracker::new(1.0);
+        feed(&mut t, 3.8, 300);
+        assert_eq!(t.state(), BATTERY_STATE_DISCHARGING);
+    }
+
+    #[test]
+    fn rising_voltage_is_charging() {
+        let mut t = BatteryTracker::new(1.0);
+        ramp(&mut t, 3.7, 3.8, 300);
+        assert_eq!(t.state(), BATTERY_STATE_CHARGING);
+    }
+
+    #[test]
+    fn flat_full_voltage_is_charged() {
+        let mut t = BatteryTracker::new(1.0);
+        feed(&mut t, 4.18, 300);
+        assert_eq!(t.state(), BATTERY_STATE_CHARGED);
+        assert!(t.percent_u8() >= 98);
+    }
+
+    #[test]
+    fn no_cell_reports_unknown_and_zero() {
+        // Divider reads near ground.
+        let mut t = BatteryTracker::new(1.0);
+        feed(&mut t, 0.1, 300);
+        assert!(!t.present());
+        assert_eq!(t.state(), BATTERY_STATE_UNKNOWN);
+        assert_eq!(t.percent_u8(), 0);
+
+        // Charger output above any cell voltage.
+        let mut t = BatteryTracker::new(1.0);
+        feed(&mut t, 4.6, 300);
+        assert!(!t.present());
+
+        // Charger hunting between float and cut-off with nothing to charge.
+        let mut t = BatteryTracker::new(1.0);
+        for i in 0..300 {
+            t.push_voltage(if i % 2 == 0 { 4.2 } else { 3.6 });
         }
-        for _ in 0..4 {
-            for _ in 0..BAT_SAMPLE_WINDOW {
-                t.push_voltage(low);
-            }
-        }
-        assert_eq!(t.state, BATTERY_STATE_DISCHARGING);
+        assert!(!t.present());
+        assert_eq!(t.state(), BATTERY_STATE_UNKNOWN);
     }
 
     #[test]

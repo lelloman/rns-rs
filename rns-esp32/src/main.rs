@@ -17,6 +17,11 @@ mod rnode;
     unreachable_pub,
     reason = "public in the library that shares this module"
 )]
+mod board;
+#[allow(
+    unreachable_pub,
+    reason = "public in the library that shares this module"
+)]
 mod config;
 #[allow(
     unreachable_pub,

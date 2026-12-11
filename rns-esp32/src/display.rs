@@ -421,8 +421,7 @@ pub(crate) fn refresh_loop(mut display: Display, stats: SharedStats) {
         {
             let mut s = stats.locked();
             if applied_intensity != Some(s.display_intensity) {
-                let _ =
-                    display.set_brightness(intensity_to_brightness(s.display_intensity));
+                let _ = display.set_brightness(intensity_to_brightness(s.display_intensity));
                 applied_intensity = Some(s.display_intensity);
             }
             let should_be_on = render(&mut display, &s);
