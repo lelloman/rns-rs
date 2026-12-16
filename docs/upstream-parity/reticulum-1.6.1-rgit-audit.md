@@ -1882,7 +1882,7 @@ The known flaky `direct_path_carries_more_than_a_base_mtu_link_and_falls_back_to
 passed in every run above.
 
 **Exact-target interop.** A disposable worktree of
-`/home/lelloman/Reticulum` at `cff4d03fdbd6bfb63b765280cd944756ac5cce8d`
+the local upstream checkout at `cff4d03fdbd6bfb63b765280cd944756ac5cce8d`
 (`HEAD:RNS` `bcab6ab7ff72c4315aceda97267ea9af4fcccbc4`, the pinned `RNS`
 tree), with `PYTHONPATH` and `RETICULUM_UPSTREAM_DIR` set to it.
 In the same run, `import RNS` loaded `RNS/__init__.py` from that worktree

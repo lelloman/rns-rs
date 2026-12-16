@@ -74,7 +74,7 @@ record for details.
   upstream's config cannot.
 - The legacy 20-round discovery stamp fallback goes away in upstream 1.6.3
   according to `bc848250`'s subject; rns-rs follows when that lands.
-- The local upstream checkout (`/home/lelloman/Reticulum`) stays at
+- The local upstream checkout stays at
   `b572537e` until this lands; it moves to `88bbf939` then, for the daily
   drift check.
 

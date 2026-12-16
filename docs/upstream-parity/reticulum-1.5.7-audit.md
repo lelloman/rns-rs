@@ -218,7 +218,7 @@ audit is retained as the detailed work record.
   and `origin/master` have both advanced to `8ee352e`, so neither host matches
   either ref and both are two commits behind. No deployment, restart, or
   reconfiguration was performed by this run. The reviewed report database
-  (SHA-256 `d2898171`) was published to `vps-eu`. Mapping commits and promotion
+  (SHA-256 `d2898171`) was published to `relay-a`. Mapping commits and promotion
   acceptance remain pending.
 
 - `2026-10-15`: Both daily VPS snapshots were healthy and complete, with one

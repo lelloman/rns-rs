@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Manual backbone smoke test for the VPS experiment.
+# Manual backbone smoke test through two public entry points.
 #
 # Starts two disposable local rns-server instances:
-#   local-a -> VPS/backbone A
-#   local-b -> VPS/backbone B
+#   local-a -> backbone A
+#   local-b -> backbone B
 # Then verifies that fresh edge destinations can discover and communicate through
 # the real backbone fabric.
 set -euo pipefail
@@ -28,12 +28,12 @@ fi
 
 BIN="${RNS_SERVER_BIN:-$DEFAULT_BIN}"
 CTL_BIN="${RNS_CTL_BIN:-$DEFAULT_CTL}"
-A_NAME="${RNS_SMOKE_A_NAME:-vps-eu}"
-A_HOST="${RNS_SMOKE_A_HOST:-82.165.77.75}"
+A_NAME="${RNS_SMOKE_A_NAME:-backbone-a}"
+A_HOST="${RNS_SMOKE_A_HOST:-}"
 A_PORT="${RNS_SMOKE_A_PORT:-4242}"
 A_TRANSPORT_ID="${RNS_SMOKE_A_TRANSPORT_ID:-}"
-B_NAME="${RNS_SMOKE_B_NAME:-vps-us}"
-B_HOST="${RNS_SMOKE_B_HOST:-74.208.55.138}"
+B_NAME="${RNS_SMOKE_B_NAME:-backbone-b}"
+B_HOST="${RNS_SMOKE_B_HOST:-}"
 B_PORT="${RNS_SMOKE_B_PORT:-4242}"
 B_TRANSPORT_ID="${RNS_SMOKE_B_TRANSPORT_ID:-}"
 CURL_TIMEOUT="${RNS_SMOKE_CURL_TIMEOUT:-5}"
@@ -65,15 +65,14 @@ HTTP_B=""
 
 usage() {
   cat <<'EOF'
-Usage: scripts/manual-backbone-smoke.sh [OPTIONS]
+Usage: scripts/manual-backbone-smoke.sh --a-host HOST --b-host HOST [OPTIONS]
 
 Starts two temporary local rns-server nodes. Node A connects only to backbone A,
 node B connects only to backbone B. The script then checks that they can discover,
 packet, link, and channel each other through the live backbone fabric.
 
-Defaults target the VPS experiment endpoints:
-  A: vps-eu 82.165.77.75:4242
-  B: vps-us 74.208.55.138:4242
+Both backbone hosts are required, as options or as RNS_SMOKE_A_HOST and
+RNS_SMOKE_B_HOST. The port defaults to 4242.
 
 Options:
   --daily                    Daily-check profile with resources, concurrency,
@@ -94,7 +93,7 @@ Options:
   --resource-concurrency N   Simultaneous Resources per direction and size (default: 1)
   --link-iterations COUNT    Batches of link pairs to establish (default: 1)
   --link-concurrency N       Simultaneous links per direction and batch (default: 1)
-  --latency-ms MS            Added one-way delay on each local-to-VPS leg (default: 0)
+  --latency-ms MS            Added one-way delay on each local-to-backbone leg (default: 0)
   --jitter-ms MS             Added random one-way delay on each leg (default: 0)
   --rate-kbps KBPS           Approximate per-direction rate limit on each leg (default: 0)
   --reconnect-cycles N       Forced Backbone disconnect/recovery cycles (default: 0)
@@ -150,6 +149,11 @@ need_cmd() {
     exit 2
   fi
 }
+
+if [[ -z "$A_HOST" || -z "$B_HOST" ]]; then
+  echo "ERROR: pass --a-host and --b-host (or RNS_SMOKE_A_HOST and RNS_SMOKE_B_HOST)" >&2
+  exit 2
+fi
 
 need_cmd curl
 need_cmd jq
@@ -765,7 +769,7 @@ echo "Link iterations: ${LINK_ITERATIONS}"
 echo "Link concurrency: ${LINK_CONCURRENCY}"
 echo "Resource sizes: ${RESOURCE_SIZES:-disabled}"
 echo "Resource concurrency: ${RESOURCE_CONCURRENCY}"
-echo "Network impairment per VPS leg: latency ${LATENCY_MS}ms, jitter ${JITTER_MS}ms, rate ${RATE_KBPS}kbps"
+echo "Network impairment per backbone leg: latency ${LATENCY_MS}ms, jitter ${JITTER_MS}ms, rate ${RATE_KBPS}kbps"
 echo "Forced reconnect cycles: ${RECONNECT_CYCLES}"
 
 mkdir -p "$WORKDIR/node-a" "$WORKDIR/node-b"

@@ -37,7 +37,7 @@ and per-commit integration rules are in the
 | Live Python/Rust interop | A Rust node and a Python node exchange announces, links, and resources in-process | `cargo test -p rns-net --test python_interop`; CI runs it against Reticulum 1.6.1 and 1.6.2 (the signed release commits `cff4d03f` and `88bbf939`) from the GitHub mirror, the releases that stamp by default, which 1.6.2's enforcement requires; rgit tips past a release are verified manually from a local checkout, see the parity records |
 | Utility interop | Rust CLI tools against Python tools and vice versa | `cargo test -p rns-cli --test utility_interop -- --ignored` |
 | Docker end-to-end matrix | Multi-node behaviour across chain, mesh, and star topologies, plus NAT traversal, supervision, reconnection, and `rntun` | `tests/docker/`, see [Development](development.md#docker-end-to-end-suites) |
-| Live backbone smoke | Reachability through the public backbone from two VPS entry points | [Manual Backbone Smoke Test](manual-backbone-smoke.md), run daily |
+| Live backbone smoke | Reachability through the public backbone from two entry points | [Manual Backbone Smoke Test](manual-backbone-smoke.md), run daily |
 
 The conformance vectors keep their historical 1.4.0 provenance deliberately:
 the formats they pin have not changed, and regenerating them against each new

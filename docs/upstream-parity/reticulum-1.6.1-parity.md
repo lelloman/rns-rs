@@ -117,8 +117,8 @@ A gap in the 1.6.0 integration of `e24d2073` (2026-11-17): upstream marks a
 path used when it forwards a packet along it, or traffic on a relayed link to
 its destination, where rns-rs refreshed the path's timestamp only. On a busy
 transport node, paths that carried only relayed traffic counted as never used,
-and the unused path pool culled them first: vps-us lost its direct path to
-vps-eu between announces (`transport: mark a path used when forwarding along
+and the unused path pool culled them first: relay-b lost its direct path to
+relay-a between announces (`transport: mark a path used when forwarding along
 it`). Upstream's `mark_path_responsive` also refreshes a path's timestamp,
 expiry and use when a link request proof proves the destination alive, and a
 transport node forwards such a proof only once its signature verifies against

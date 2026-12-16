@@ -95,7 +95,7 @@ The complete software acceptance run passed on Linux x86_64 on 2026-07-11:
 - release builds passed for the host and ARMv7 GNU/Linux runtime binaries;
 - all nine Docker runs passed (102 assertions, zero failures), covering chain,
   mesh, star, 30-node scale, shared-client reconnection, and process supervision;
-- the live backbone smoke passed through independent `vps-eu` and `vps-us`
+- the live backbone smoke passed through independent `relay-a` and `relay-b`
   entry points, including announcements, identity recall, packets, links, and
   bidirectional channel messages.
 

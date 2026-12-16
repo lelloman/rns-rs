@@ -75,7 +75,7 @@ audit's acceptance record for details.
   warning block follows them; that order predates this range.
 - CI's 1.6.1 interop pin stays at the signed tag commit `cff4d03f`; only the
   manual exact-target run covers `606a1691`.
-- The local upstream checkout (`/home/lelloman/Reticulum`) stays at
+- The local upstream checkout stays at
   `f55c0c6e` until this lands; it moves to `606a1691` then, for the daily
   drift check.
 

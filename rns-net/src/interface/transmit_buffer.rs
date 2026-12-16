@@ -571,7 +571,7 @@ mod tests {
 
     #[test]
     fn a_configured_dead_time_replaces_upstreams_twelve_seconds() {
-        // vps-us and vps-eu set write_stall_timeout = 30, which never took
+        // relay-b and relay-a set write_stall_timeout = 30, which never took
         // effect: the 12 s dead-peer check dropped the peer first.
         let buffered = EGRESS_MID_WATERMARK + 1;
         let dead_time = Duration::from_secs(30);

@@ -92,7 +92,7 @@ measured from `4fc8e03d658ed87019b8ad6c7ce7827dc76f0e45`.
   `7649a50d84610232d1416b41d2896aff`. The failure reproduced with both the
   current Rust `git-remote-rns` helper and the original Python client from the
   accepted Reticulum checkout. Independent path lookups from the workstation,
-  `vps-eu`, and `vps-us` succeeded through different next hops. Canonical rgit
+  `relay-a`, and `relay-b` succeeded through different next hops. Canonical rgit
   freshness is therefore unknown; the cached `rgit/master` ref at `4fc8e03d`
   is not accepted as evidence that upstream has not moved. The last successful
   local rgit fetch recorded in the reflog was `2026-07-29 17:43:02 +0200`.
@@ -110,13 +110,13 @@ measured from `4fc8e03d658ed87019b8ad6c7ce7827dc76f0e45`.
 - `2026-08-11`: `cargo test --workspace`, `cargo fmt --all -- --check` and
   `scripts/lint-host.sh` passed. Lint retained the repository's existing warning
   baseline.
-- `2026-08-08`: Daily VPS snapshots were healthy on `vps-eu` and `vps-us`,
+- `2026-08-08`: Daily VPS snapshots were healthy on `relay-a` and `relay-b`,
   with complete announce counters and no idle-timeout events in the preceding
   24 hours. Both nodes matched the configured `origin/master` binary versions.
   The daily live Backbone stress profile passed announce propagation, identity
   recall, bidirectional packets, links, Channels, concurrent Resources across
   the 1 MiB boundary, concurrent link batches, and one forced reconnect cycle.
-- `2026-08-06`: Daily VPS snapshots were healthy on `vps-eu` and `vps-us`.
+- `2026-08-06`: Daily VPS snapshots were healthy on `relay-a` and `relay-b`.
   The daily live Backbone stress profile passed announce propagation, identity
   recall, bidirectional packets, links, Channels, concurrent Resources across
   the 1 MiB boundary, concurrent link batches, and one forced reconnect cycle.

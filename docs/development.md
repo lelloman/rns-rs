@@ -253,7 +253,7 @@ commit message trailer, and the templates are in the
 |------|----------|
 | `rns-*/` | Workspace crates, one directory each |
 | `rns-hooks/examples/`, `rns-hooks/sdk/` | Example hooks and the guest SDK crates |
-| `tools/rns-bench/`, `tools/vps-history-dashboard/` | Benchmark binary and the VPS dashboard |
+| `tools/rns-bench/`, `tools/vps-history-dashboard/` | Benchmark binary and the node history dashboard |
 | `bench/` | Benchmark profiles, scenarios, harnesses, and findings |
 | `tests/docker/` | End-to-end suites, topologies, and per-feature Docker scenarios |
 | `tests/fixtures/` | Conformance vectors |

@@ -2238,7 +2238,7 @@ mod tests {
     fn a_discovery_stamp_search_leaves_the_rayon_pool_free() {
         // An expensive discovery grind must not hold up the short searches
         // that run on the rayon pool, such as a path request stamp with its
-        // deadline (vps-us cancelled path requests while one ran). The grind
+        // deadline (relay-b cancelled path requests while one ran). The grind
         // fills the pool only when it has no more threads than the search
         // uses, as on a two-core host: run with RAYON_NUM_THREADS=2 to see
         // the difference on a larger machine.

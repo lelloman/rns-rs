@@ -7905,7 +7905,7 @@ fn relayed_announce_with(
 
 #[test]
 fn a_direct_path_response_replaces_a_relayed_cached_one() {
-    // vps-us, 2026-11-16: a transport node forwards a path request for D on
+    // relay-b, 2026-11-16: a transport node forwards a path request for D on
     // every interface. Transport node C answers first from its path table
     // with the announce it holds (3 hops here); D answers directly a moment
     // later with a fresh path-response announce (1 hop, new blob, newer
@@ -7948,7 +7948,7 @@ fn a_direct_path_response_replaces_a_relayed_cached_one() {
 
 #[test]
 fn the_same_announce_over_a_shorter_route_replaces_a_long_path() {
-    // vps-us, 2026-11-16: vps-eu's periodic announce reached vps-us first
+    // relay-b, 2026-11-16: relay-a's periodic announce reached relay-b first
     // over 4 hops, then directly. With prefer_shorter_path the direct route
     // replaces the long one; without it the long one stays, as upstream.
     for prefer_shorter_path in [true, false] {

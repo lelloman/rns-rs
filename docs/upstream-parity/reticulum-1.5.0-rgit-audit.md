@@ -3444,9 +3444,9 @@ the complete-range promotion evidence is recorded below.
   core unit tests, core interoperability/integration suites, formatting, diff
   checks, and warning-free host lint passed. Entry 82 is final; entry 83 is the
   next outstanding commit.
-- `2026-08-24`: Daily VPS snapshots were healthy: `vps-eu` had 40/40
+- `2026-08-24`: Daily VPS snapshots were healthy: `relay-a` had 40/40
   public interfaces up and 209,849 announces in the rolling 24-hour summary;
-  `vps-us` had 26/26 up and 225,175 announces. Both primary peers were up,
+  `relay-b` had 26/26 up and 225,175 announces. Both primary peers were up,
   every packet-traffic query succeeded, and neither host recorded an idle
   timeout event. The impaired daily Backbone smoke passed bidirectional
   packets/channels, four concurrent Resource boundaries, concurrent link
@@ -3454,7 +3454,7 @@ the complete-range promotion evidence is recorded below.
   behind current `origin/master` and `origin/dev`. Fresh upstream fetches found
   canonical rGit at `0e070aac`, 25 commits beyond the GitHub tip `b123a756`;
   entries 93–117 are inventoried without an integration claim. The reviewed
-  report database was published to `vps-eu` with matching local/remote SHA-256
+  report database was published to `relay-a` with matching local/remote SHA-256
   `623f0932e4947f14698aeb1dcb3416f31f0602abead30229c116ff8156c5be52`.
 - `2026-08-23`: Daily refresh succeeded for both remotes. Canonical rGit and
   GitHub now agree at `b123a756`, nineteen commits beyond accepted `b3ef214e`:

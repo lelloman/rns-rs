@@ -72,7 +72,7 @@ audit's acceptance record for details.
 - CI's 1.6.1 interop pin stays at the signed tag commit `cff4d03f`; only the
   manual exact-target run covers `f55c0c6e`. The range changes only rngit's
   media conversion and documentation upstream.
-- The local upstream checkout (`/home/lelloman/Reticulum`) stays at
+- The local upstream checkout stays at
   `cff4d03f` until this lands; it moves to `f55c0c6e` then, for the daily
   drift check, which will still report rgit's `606a1691`.
 
