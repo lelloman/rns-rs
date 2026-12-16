@@ -8,3 +8,9 @@ build-std = ["std", "panic_abort"]
 [env]
 MCU = "esp32s3"
 # Note: ESP_IDF_VERSION defaults to a compatible version via esp-idf-sys
+
+# Copy partitions.csv into the ESP-IDF project esp-idf-sys generates, where
+# sdkconfig.defaults names it. The leading slash keeps the pattern from also
+# matching copies below target/.
+ESP_IDF_GLOB_PARTITIONS_BASE = { value = ".", relative = true }
+ESP_IDF_GLOB_PARTITIONS_FILE = "/partitions.csv"
