@@ -786,7 +786,7 @@ The exact commit-by-commit disposition and acceptance record is in
 
 ## Completed 1.3.6..1.3.7 Porting Queue
 
-The `/home/lelloman/Reticulum` checkout was advanced from rgit baseline
+The local upstream checkout was advanced from rgit baseline
 `c0bc19d9985759d3d5733c4810715a4a3bc7e67d` to rgit `master` commit
 `4ba1750c0174a55b5eb37daf52f0db4ae6d6c601` on 2026-07-03. Upstream
 `RNS/_version.py` reports `1.3.7` at this commit.
@@ -807,7 +807,7 @@ Upstream-to-local handling for this queue:
 
 ## Completed 1.3.6..rgit Porting Queue
 
-The `/home/lelloman/Reticulum` checkout was advanced from upstream baseline
+The local upstream checkout was advanced from upstream baseline
 `48d17a86166b357a82b344311219486d805819b4` to rgit `master` commit
 `c0bc19d9985759d3d5733c4810715a4a3bc7e67d` on 2026-06-28. Upstream
 `RNS/_version.py` still reports `1.3.6` at this commit.
@@ -843,7 +843,7 @@ Upstream-to-local handling for this queue:
 
 ## Completed 1.3.5..1.3.6 Porting Queue
 
-The `/home/lelloman/Reticulum` checkout was advanced from rgit baseline
+The local upstream checkout was advanced from rgit baseline
 `50c0a354c959fc24d0910db660972d7b6179a167` to
 `48d17a86166b357a82b344311219486d805819b4` on 2026-06-22. The local
 `rgit/master` tracking ref reported this commit, while the local GitHub
@@ -866,7 +866,7 @@ Key local commits for this range include:
 
 ## Completed 1.3.4..1.3.5 Porting Queue
 
-The `/home/lelloman/Reticulum` checkout was advanced from rgit to upstream
+The local upstream checkout was advanced from rgit to upstream
 `50c0a354c959fc24d0910db660972d7b6179a167` on 2026-06-01. The local
 `rgit/master` tracking ref reported this commit, while the local GitHub
 `origin/master` tracking ref still reported
@@ -893,7 +893,7 @@ Key local commits for this range include:
 
 ## Completed 1.3.3..1.3.4 Porting Queue
 
-The `/home/lelloman/Reticulum` checkout was inspected at upstream
+The local upstream checkout was inspected at upstream
 `20b1bfd01e4985d25b5b11fe605260195cd4bf05` on 2026-05-30. GitHub and rgit
 reported the same `master` commit. rgit advertised tag `1.3.4` at tag object
 `be936e7c6cd16652c3e026e2d29de8574abf97ef`; GitHub did not advertise that
@@ -920,7 +920,7 @@ The detailed per-commit audit is recorded in the untracked working document
 
 ## Completed 1.3.0..1.3.3 Porting Queue
 
-The `/home/lelloman/Reticulum` checkout was inspected at upstream
+The local upstream checkout was inspected at upstream
 `20b1bfd01e4985d25b5b11fe605260195cd4bf05` on 2026-05-29. Upstream
 `RNS/_version.py` reports `1.3.3`; no local `1.3.3` tag was fetched, and
 `git describe` reports `1.3.3-11-g20b1bfd0`. This baseline therefore tracks the
@@ -955,7 +955,7 @@ working document `docs/reticulum-upstream-gap-2026-05-29.md`.
 
 ## Completed 1.2.9..1.3.0 Porting Queue
 
-The `/home/lelloman/Reticulum` checkout was inspected at upstream
+The local upstream checkout was inspected at upstream
 `aaadff547ddc544075c59482b3e0a21f31fed85d` on 2026-05-21. Upstream
 `RNS/_version.py` reports `1.3.0` at this commit, but no local `1.3.0` tag was
 fetched; `git describe` reports `1.2.9-27-gaaadff54`. This baseline therefore
@@ -987,7 +987,7 @@ working document `docs/reticulum-upstream-commit-analysis-2026-05-21.md`.
 
 ## Completed 1.2.7..1.2.9 Porting Queue
 
-The `/home/lelloman/Reticulum` checkout was inspected at upstream
+The local upstream checkout was inspected at upstream
 `6c989eb38ea731c7381668969c1cfdaf2b08ce67` on 2026-05-20. The RNS 1.2.8
 boundary is integrated through upstream `9885a70a` (`Prepare release`), and the
 RNS 1.2.9 queue is integrated through upstream `6c989eb3` (`Prepare release`).
@@ -1032,7 +1032,7 @@ Key local commits for this range include:
 
 ## Completed 1.2.5..1.2.7 Porting Queue
 
-The `/home/lelloman/Reticulum` checkout was advanced to upstream
+The local upstream checkout was advanced to upstream
 `b1f522277c99b076ea4b43e9048aec8962e0e4a2` on 2026-05-17.
 
 The RNS 1.2.6 boundary is integrated through upstream `95502e2c` (`Prepare

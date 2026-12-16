@@ -66,7 +66,7 @@ audit's acceptance record for details.
   stamp by default, are cut off unless the node turns enforcement off.
   Accepted divergence (after acceptance, 2026-12-02): `[stamps]
   enforce_stamps = no` turns it off from the config, which upstream's
-  cannot; the runtime keys also can. An enforcing vps-us relayed about 90%
+  cannot; the runtime keys also can. An enforcing relay-b relayed about 90%
   fewer links than with enforcement off.
 - Receivers before 1.6.0 do not remove the stamp from announce app data, so
   they cannot read stamped discovery announces, from rns-rs or upstream.
@@ -75,7 +75,7 @@ audit's acceptance record for details.
   GitHub mirror has it. Until then 1.6.2 is verified from a local checkout.
 - The legacy 20-round discovery stamp fallback goes away in upstream 1.6.3
   according to `bc848250`'s subject; rns-rs follows when that lands.
-- The local upstream checkout (`/home/lelloman/Reticulum`) stays at
+- The local upstream checkout stays at
   `c40791e5` until this lands; it moves to `b572537e` then, for the daily
   drift check.
 

@@ -1077,7 +1077,7 @@ mod tests {
 
     #[test]
     fn known_announce_over_a_shorter_route_replaces_the_primary_with_prefer_shorter_path() {
-        // vps-us, 2026-11-16: an announce first arrived over 4 hops, and the
+        // relay-b, 2026-11-16: an announce first arrived over 4 hops, and the
         // same announce then arrived directly. With prefer_shorter_path the
         // direct route wins; without it the path stays, as upstream.
         let blob = make_blob(100);
@@ -1111,7 +1111,7 @@ mod tests {
 
     #[test]
     fn alternative_the_set_would_drop_at_capacity_is_rejected() {
-        // vps-us keeps one path per destination. A newer announce looped
+        // relay-b keeps one path per destination. A newer announce looped
         // back over 20 hops through another neighbour was taken as an
         // alternative, dropped by the full set, and still rebroadcast; its
         // blob was not kept, so each further looped copy was taken again.
@@ -1145,7 +1145,7 @@ mod tests {
 
     #[test]
     fn announce_stored_on_another_path_is_rejected_through_a_known_next_hop() {
-        // vps-eu keeps four paths per destination. A newer announce stored
+        // relay-a keeps four paths per destination. A newer announce stored
         // on an alternative came back, looped over more hops, through the
         // primary path's next hop, which had not stored its blob. It was
         // taken as a newer announce for that path and rebroadcast.

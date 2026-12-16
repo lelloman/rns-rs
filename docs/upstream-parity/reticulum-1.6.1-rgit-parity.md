@@ -141,7 +141,7 @@ and the rebase.
   `TransportConfig` field) are unbuilt.
 - The `1.6.1` tag signature is unverified, and the drift check used refs
   cached on 2026-11-20 05:56 UTC.
-- The local upstream checkout (`/home/lelloman/Reticulum`) stays at
+- The local upstream checkout stays at
   `884f109b` until this lands; it moves to `cff4d03f` then, for the daily
   drift check.
 

@@ -19,13 +19,8 @@ from typing import Any
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_DB = ROOT / "data" / "vps_daily_reports.db"
 ASSET_DIR = ROOT / "tools" / "vps-history-dashboard"
-HOST_SQL = """
-CASE host
-  WHEN 'root@vps-eu' THEN 'vps-eu'
-  WHEN 'root@vps-us' THEN 'vps-us'
-  ELSE host
-END
-"""
+# Early rows were keyed by SSH target (user@host); drop the user part.
+HOST_SQL = "substr(host, instr(host, '@') + 1)"
 METRIC_COLUMNS = (
     "load1",
     "load5",

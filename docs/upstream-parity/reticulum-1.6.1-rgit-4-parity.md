@@ -66,7 +66,7 @@ acceptance record for details.
   upstream's Android class now ends it then. The reader losing the port, or
   failing a held frame or beacon it writes, ends it in both (`36717857`).
 - CI's 1.6.1 interop pin stays at the signed tag commit `cff4d03f`.
-- The local upstream checkout (`/home/lelloman/Reticulum`) stays at
+- The local upstream checkout stays at
   `606a1691` until this lands; it moves to `20bd15cd` then, for the daily
   drift check.
 

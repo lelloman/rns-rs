@@ -213,11 +213,11 @@ Complete the applicable same-version rgit promotion gates.
   accepted baseline. The commit is documentation-only and the upstream `RNS`
   tree is unchanged.
 - `2026-09-23`: Native-hook release builds of `rns-server` and `rns-ctl`
-  succeeded. The `vps-us` daily snapshot was healthy with 28/28 public
+  succeeded. The `relay-b` daily snapshot was healthy with 28/28 public
   interfaces up, primary peer up, and live traffic queries successful.
-- `2026-09-23`: The `vps-eu` snapshot did not complete: `rns-ctl status -j`
+- `2026-09-23`: The `relay-a` snapshot did not complete: `rns-ctl status -j`
   returned `Could not connect to rnsd: authentication failed`. No complete
-  `vps-eu` row was recorded for this date.
+  `relay-a` row was recorded for this date.
 - `2026-09-23`: The impaired daily Backbone smoke failed after initial
   cross-backbone identity recall and packet delivery passed; a later packet
   was not observed on node A. Diagnostics were retained at
@@ -238,7 +238,7 @@ Complete the applicable same-version rgit promotion gates.
   snapshot was healthy with 28/28 up. The full impaired `--daily` smoke then
   passed bidirectional packets, channels, all four Resource sizes through
   1 MiB, concurrent links, and forced Backbone reconnect recovery. The
-  reviewed two-host report database was published to `vps-eu` with matching
+  reviewed two-host report database was published to `relay-a` with matching
   local and remote SHA-256
   `30163c79d62cda1827f2b4195018998d2bf98d037675d41dad1f859a8a6ffa76`.
    EU rolling traffic totals have a collection gap between the prior stats
@@ -257,7 +257,7 @@ Complete the applicable same-version rgit promotion gates.
   26/26 up) and the impaired `--daily` Backbone smoke test passed announces,
   identity recall, bidirectional packets, four Resource sizes through 1 MiB,
   concurrent links, and forced Backbone reconnection recovery. The reviewed
-  report database was published to `vps-eu`.
+  report database was published to `relay-a`.
 - `2026-09-25`: Both upstream remotes refreshed successfully (GitHub 06:08:49
   UTC, rgit 06:08:54 UTC) and agreed on
   `8a7ad40d649aae1cd755f060fa8f5619f7000b29`; the nine-commit range and target
@@ -271,7 +271,7 @@ Complete the applicable same-version rgit promotion gates.
   announces, cross-backbone identity recall, bidirectional packets, four
   Resource sizes through 1 MiB, concurrent links, and forced reconnect
   recovery. The healthy per-host snapshots (EU 53/53 up, US 24/24 up) and the
-  reviewed report database were published to `vps-eu`. Physical hardware
+  reviewed report database were published to `relay-a`. Physical hardware
   validation remains unclaimed.
 
 The target `RNS` tree is byte-identical to the prior accepted baseline. No new

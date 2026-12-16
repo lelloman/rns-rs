@@ -72,7 +72,7 @@ acceptance record for details.
   still set by leftover configuration in in-process test nodes, which could
   end the e2e test binary with status 255; `fda7cbb9` turns it off there.
 - CI's 1.6.1 interop pin stays at the signed tag commit `cff4d03f`.
-- The local upstream checkout (`/home/lelloman/Reticulum`) stays at
+- The local upstream checkout stays at
   `20bd15cd` until this lands; it moves to `c40791e5` then, for the daily
   drift check.
 

@@ -1,11 +1,11 @@
 # Manual Backbone Smoke Test
 
-This manual smoke test checks the VPS experiment end to end through the live
-backbone fabric. It is intentionally not part of the normal automated test suite:
+This manual smoke test checks two public backbone nodes end to end through
+the live backbone fabric. It is intentionally not part of the normal automated test suite:
 it reaches public backbone nodes, depends on current network conditions, and can
 take a minute or two while announces and path requests propagate.
 
-Use it after deploying routing/path changes, changing VPS Reticulum config, or
+Use it after deploying routing/path changes, changing a node's Reticulum config, or
 when debugging reports that a destination is visible from one entry point but not
 reachable from another.
 
@@ -14,8 +14,8 @@ reachable from another.
 `scripts/manual-backbone-smoke.sh` starts two disposable local `rns-server`
 instances with fresh identities and isolated config directories:
 
-- `node-a` connects only to backbone endpoint A, by default `vps-eu`.
-- `node-b` connects only to backbone endpoint B, by default `vps-us`.
+- `node-a` connects only to backbone endpoint A (`--a-host`).
+- `node-b` connects only to backbone endpoint B (`--b-host`).
 
 The disposable nodes run with transport enabled because `rns-server` serves the HTTP API from a shared local client; transport mode allows the local-client announce and request traffic to be forwarded onto the backbone interface.
 
@@ -38,12 +38,12 @@ Optional extended coverage also verifies:
 10. concurrent link establishment and concurrent bidirectional Resources on the
     same link;
 11. reproducible additional delay, jitter and bandwidth pressure on both
-    local-to-VPS connections through disposable user-space proxies;
+    local-to-backbone connections through disposable user-space proxies;
 12. forced Backbone TCP disconnections followed by assertions that both
     interfaces reconnect and fresh links, Channels and Resources still work.
 
 This catches failures that local synthetic topologies do not cover, including
-bad deployed VPS config, broken public backbone connectivity, path request
+bad deployed node config, broken public backbone connectivity, path request
 forwarding regressions, announce propagation issues and link setup problems over
 independent entry points.
 
@@ -73,10 +73,10 @@ default. If a binary is not present, it falls back to the one on `PATH`.
 
 ## Daily Check
 
-The operator's daily VPS check uses the extended profile:
+The [daily node report](rns-server-operator-runbook.md#daily-node-report) uses the extended profile:
 
 ```bash
-scripts/manual-backbone-smoke.sh --daily
+scripts/manual-backbone-smoke.sh --a-host 192.0.2.10 --b-host 198.51.100.20 --daily
 ```
 
 The profile currently selects:
@@ -88,8 +88,8 @@ The profile currently selects:
 | Resources per direction | 2 concurrently |
 | link batches | 2 |
 | links per direction and batch | 3 concurrently |
-| added one-way latency per VPS leg | 150 ms |
-| added jitter per VPS leg | up to 75 ms |
+| added one-way latency per backbone leg | 150 ms |
+| added jitter per backbone leg | up to 75 ms |
 | approximate rate per direction and leg | 2,000 kbps |
 | forced reconnect cycles | 1 |
 
@@ -101,27 +101,32 @@ recovery failures from failures in retained link state.
 
 ## Default Run
 
-From the repository root:
+From the repository root, with the addresses of your two backbone nodes:
 
 ```bash
+export RNS_SMOKE_A_HOST=192.0.2.10
+export RNS_SMOKE_B_HOST=198.51.100.20
 scripts/manual-backbone-smoke.sh
 ```
+
+There are no default hosts. The examples below assume these two variables are
+set; `--a-host` and `--b-host` do the same.
 
 The default invocation remains a quick, unimpeded smoke test suitable for
 ad-hoc checks. It does not select the daily stress profile.
 
-Default backbone endpoints:
+Other endpoint settings:
 
-| Local node | Backbone label | Host | Port |
-| --- | --- | --- | --- |
-| `node-a` | `vps-eu` | `82.165.77.75` | `4242` |
-| `node-b` | `vps-us` | `74.208.55.138` | `4242` |
+| Local node | Label (default) | Port (default) |
+| --- | --- | --- |
+| `node-a` | `--a-name` (`backbone-a`) | `--a-port` (`4242`) |
+| `node-b` | `--b-name` (`backbone-b`) | `--b-port` (`4242`) |
 
 A successful run ends with:
 
 ```text
 ==> Smoke test passed
-node-a -> vps-eu, node-b -> vps-us: announce, identity recall, packets, links and channel messages all worked.
+node-a -> backbone-a, node-b -> backbone-b: announce, identity recall, packets, links and channel messages all worked.
 ```
 
 ## Useful Options
@@ -148,7 +153,7 @@ Override either backbone endpoint:
 
 ```bash
 scripts/manual-backbone-smoke.sh \
-  --a-name vps-eu --a-host 82.165.77.75 --a-port 4242 \
+  --a-name my-node --a-host 192.0.2.10 --a-port 4242 \
   --b-name some-peer --b-host rns.example.net --b-port 4242
 ```
 
@@ -193,7 +198,7 @@ scripts/manual-backbone-smoke.sh --keep --timeout 300 \
   --link-iterations 3 --link-concurrency 4
 ```
 
-Add controlled network pressure to both VPS legs. Delay and jitter are one-way
+Add controlled network pressure to both backbone legs. Delay and jitter are one-way
 values per leg; the end-to-end RTT includes both proxies and the real network.
 The rate is an approximate limit in kilobits per second, per direction and leg:
 
@@ -205,7 +210,7 @@ scripts/manual-backbone-smoke.sh --keep --timeout 300 \
 ```
 
 Network impairment is implemented by `scripts/backbone-fault-proxy.py`; it does
-not modify host-wide traffic control or either VPS. Sending `SIGUSR1` to a proxy
+not modify host-wide traffic control or either backbone node. Sending `SIGUSR1` to a proxy
 process closes its current Backbone TCP session, which is useful for manual
 reconnection experiments. Proxy PIDs and logs are available in the test output
 and preserved work directory while the test is running.
@@ -225,8 +230,8 @@ Channel messages, and the first configured Resource size in both directions.
 The same settings can be provided with environment variables:
 
 ```bash
-RNS_SMOKE_A_HOST=82.165.77.75 \
-RNS_SMOKE_B_HOST=74.208.55.138 \
+RNS_SMOKE_A_HOST=192.0.2.10 \
+RNS_SMOKE_B_HOST=198.51.100.20 \
 RNS_SMOKE_TIMEOUT=180 \
 RNS_SMOKE_LINK_ITERATIONS=10 \
 RNS_SMOKE_LINK_CONCURRENCY=4 \
@@ -286,5 +291,5 @@ If small Resources pass but a boundary size fails, compare the last passing and
 first failing sizes, the negotiated link MTU/MDU, Resource progress events and
 Backbone reconnect messages. A sender-side `completed` event without a matching
 receiver checksum is treated as a failure. If the interface disconnects during
-the transfer, the preserved endpoint and VPS logs should be correlated by UTC
+the transfer, the preserved endpoint and backbone node logs should be correlated by UTC
 time and link ID.

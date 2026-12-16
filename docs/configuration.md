@@ -193,7 +193,7 @@ turn enforcement off, rns-rs's turns off both `global.stamps_enforced` and
 `global.lr_stamps_enforced` from startup. While most of the network runs
 Reticulum 1.6.0 or earlier, which do not stamp, an enforcing transport node
 drops their announces and path requests and stops relaying for them: on
-2026-12-02 the enforcing vps-us relayed about 35 links where it relayed
+2026-12-02 one enforcing node relayed about 35 links where it relayed
 250-550 before, and 600+ again within ten minutes of enforcement being
 turned off. Leave the option out to follow upstream. Link requests are
 already stamped whenever the destination announced a non-zero cost

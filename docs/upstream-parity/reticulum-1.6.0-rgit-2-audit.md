@@ -146,7 +146,7 @@ processing. Commit 42 sets `auto_vacuum=INCREMENTAL` on the announce cache
 before `journal_mode=WAL`. SQLite ignores `auto_vacuum` once WAL has written
 the database header, and rns-rs's `SqliteAnnounceCache::open` uses the old
 order: both VPS announce caches report `auto_vacuum=0`, with 2,353 of 2,638
-(vps-eu) and 1,406 of 2,160 (vps-us) pages free, so the periodic
+(relay-a) and 1,406 of 2,160 (relay-b) pages free, so the periodic
 `incremental_vacuum` reclaims nothing. Reordering only helps a new file; an
 existing one needs a one-time `VACUUM` after the mode is set. Commit 43
 disables Python's statement cache and reads the stores under their flush
@@ -1777,7 +1777,7 @@ nothing. The fix applies to newly created caches; an existing one keeps
 
 **Rust applicability:** Needs port, and rns-rs had the same order in
 `SqliteAnnounceCache::open`. On 2026-11-04 both VPS announce caches reported
-`auto_vacuum=0`, with 2,353 of 2,638 (vps-eu) and 1,406 of 2,160 (vps-us)
+`auto_vacuum=0`, with 2,353 of 2,638 (relay-a) and 1,406 of 2,160 (relay-b)
 pages free. The known destinations store (`storage_sqlite.rs`) sets no
 `auto_vacuum`, like upstream's `KnownDestinationsStore`, and is unaffected.
 
@@ -1786,7 +1786,7 @@ pages free. The known destinations store (`storage_sqlite.rs`) sets no
 - `auto_vacuum=INCREMENTAL` now comes first, as upstream.
 - Beyond upstream: a cache that still reports `auto_vacuum` other than
   incremental after the pragmas is converted once with `VACUUM`. A failure
-  is logged and the cache keeps working. On a copy of the vps-eu cache this
+  is logged and the cache keeps working. On a copy of the relay-a cache this
   took 0.02 s and shrank it from 10.8 MB to 0.8 MB with every row intact.
 - `clean` read `PRAGMA incremental_vacuum` with `execute`, which fails
   ("Execute returned results") as soon as the pragma frees a page, since it
@@ -2618,7 +2618,7 @@ checkout.
 | Feature checks | `cargo check -p rns-net --no-default-features`; `cargo check -p rns-tun -p rns-tun-android` | Clean |
 | Interop, baseline `5d38ce30` | `python_interop`; `utility_interop -- --include-ignored` | 4/4; 12/12 |
 | Interop, target `53dc223a` | the same against the `53dc223a` worktree | 4/4; 12/12 |
-| Conversion on live data | `PRAGMA auto_vacuum=INCREMENTAL; VACUUM` on a copy of the vps-eu `cache/announces.db` | 0.02 s; 10.8 MB to 0.8 MB, 2,519 rows kept, `integrity_check` ok |
+| Conversion on live data | `PRAGMA auto_vacuum=INCREMENTAL; VACUUM` on a copy of the relay-a `cache/announces.db` | 0.02 s; 10.8 MB to 0.8 MB, 2,519 rows kept, `integrity_check` ok |
 | Drift | `python3 scripts/check_upstream_drift.py` (fetched 2026-11-04T11:31Z) | rgit `53dc223a` ahead by the 45 audited commits; GitHub `e40191b3` behind |
 | Docker, release builds, VPS smoke, hardware | Not run | Pending for promotion |
 

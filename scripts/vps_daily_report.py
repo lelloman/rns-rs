@@ -97,7 +97,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Collect a VPS daily snapshot into SQLite.")
     parser.add_argument(
         "--host",
-        default="vps-eu",
+        required=True,
         help="Report host key. Also used as the SSH target unless --ssh-target is set.",
     )
     parser.add_argument(
