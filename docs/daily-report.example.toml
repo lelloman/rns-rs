@@ -1,0 +1,31 @@
+# Nodes audited by scripts/daily_report.py. Keep your own copy outside this
+# repository: it names your hosts.
+
+# Where the database, reports and logs live. A relative path is resolved
+# against the rns-rs checkout, where data/ is ignored by git.
+data_dir = "data"
+
+# Optional: the copy of the history shared between workstations. `run` starts
+# from it and `publish` writes it back.
+[shared_db]
+ssh = "root@node-a.example.net"
+path = "/var/lib/rns-node/vps_daily_reports.db"
+
+# Optional: the two nodes the smoke test connects through (default: the first
+# two). Each needs a backbone_host.
+[smoke]
+nodes = ["node-a", "node-b"]
+
+[[nodes]]
+name = "node-a"                     # key in the history; keep it stable
+ssh = "root@node-a.example.net"     # default: the name
+backbone_host = "192.0.2.10"
+backbone_port = 4242                # default
+lxmf_state = "ok"                   # expected state; anything else is flagged
+# Also accepted: config_dir, http_port, lxmf_unit, lxmf_control_port, lxmf_log
+
+[[nodes]]
+name = "node-b"
+ssh = "root@node-b.example.net"
+backbone_host = "198.51.100.20"
+lxmf_state = "disabled"
