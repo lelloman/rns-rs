@@ -2337,7 +2337,10 @@ mod tls_tests {
         path: &str,
         root_store: &Arc<rustls::RootCertStore>,
     ) -> super::HttpResult {
-        let tls_config = rustls::ClientConfig::builder()
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let tls_config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_root_certificates(root_store.clone())
             .with_no_client_auth();
 
