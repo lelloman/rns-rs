@@ -8852,6 +8852,42 @@ fn backbone_peer_blacklist_sets_blacklist() {
 
 #[cfg(feature = "iface-backbone")]
 #[test]
+fn backbone_peer_blacklist_refuses_an_exempt_ip() {
+    let mut driver = new_test_driver();
+    register_test_backbone(&mut driver, "public");
+    let peer_ip: std::net::IpAddr = "203.0.113.50".parse().unwrap();
+    driver
+        .runtime_config
+        .backbone_peer_state
+        .get("public")
+        .unwrap()
+        .fast_flap_state
+        .lock()
+        .unwrap()
+        .load_exempt([peer_ip]);
+
+    let response = driver.handle_query_mut(QueryRequest::BlacklistBackbonePeer {
+        interface_name: "public".into(),
+        peer_ip,
+        duration: Duration::from_secs(300),
+        reason: "repeated idle timeouts".into(),
+        penalty_level: 1,
+    });
+    let QueryResponse::BlacklistBackbonePeer(false) = response else {
+        panic!("expected the blacklist request to be refused");
+    };
+    let QueryResponse::BackbonePeerState(entries) =
+        driver.handle_query(QueryRequest::BackbonePeerState {
+            interface_name: Some("public".into()),
+        })
+    else {
+        panic!("expected backbone peer state list");
+    };
+    assert!(entries.is_empty());
+}
+
+#[cfg(feature = "iface-backbone")]
+#[test]
 fn backbone_peer_blacklist_unknown_interface_returns_false() {
     let mut driver = new_test_driver();
     let response = driver.handle_query_mut(QueryRequest::BlacklistBackbonePeer {

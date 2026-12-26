@@ -107,6 +107,10 @@ impl RnsNode {
         // (upstream 5f2dbc16).
         #[cfg(feature = "iface-backbone")]
         crate::interface::backbone::load_blocked_ips_file(config_dir);
+        // Addresses they never block on their own, from <config dir>/exempt_ips
+        // (rns-rs only).
+        #[cfg(feature = "iface-backbone")]
+        crate::interface::backbone::load_exempt_ips_file(config_dir);
         // Upstream c90a5d58: the names of destination types, from the
         // `[filter]` section and <config dir>/known_destination_types.
         let destination_type_names = crate::destination_types::DestinationTypeNames::from_config(

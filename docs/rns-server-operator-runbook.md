@@ -310,6 +310,16 @@ forgets it until the next start. Addresses are compared by value, so
 `2001:db8::1`, and an IPv4 entry matches its IPv4-mapped IPv6 form; scoped
 IPv6 addresses (`fe80::1%eth0`) are not accepted.
 
+To keep your own addresses, such as a monitoring host's, from being blocked
+automatically, list them in an `exempt_ips` file in the same directory and
+format. This is an rns-rs addition; upstream has no such file. It is read once
+at startup and applies to every listening `BackboneInterface`: short
+connections from these addresses are not counted as fast flaps, and
+blacklisting requests, which `rns-sentineld` sends, are refused for them.
+`blocked_ips` takes precedence over it, and `client_limit` and the idle and
+write-stall timeouts still apply. Everyone behind a listed address is exempt,
+so do not list shared ones.
+
 ### Manual Backbone Smoke Test
 
 After deploying routing, path discovery or backbone config changes, run the live

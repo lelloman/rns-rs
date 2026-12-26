@@ -571,7 +571,8 @@ impl RuntimeConfigHandles {
 
     /// Blacklist `peer_ip` on the backbone interface `interface_name` for
     /// `duration`, capped at the interface's longest penalty. Returns the
-    /// capped duration, or `None` when the peer was not blacklisted.
+    /// capped duration, or `None` when the peer was not blacklisted: the
+    /// interface is unknown, or the `exempt_ips` file exempts the address.
     #[cfg(feature = "iface-backbone")]
     pub(crate) fn blacklist_backbone_peer(
         &self,
@@ -594,6 +595,17 @@ impl RuntimeConfigHandles {
             .map(|max| duration.min(max))
             .unwrap_or(duration);
         let handle = self.backbone_peer_state.get(interface_name)?;
+        if recover_mutex_guard(&handle.fast_flap_state, "backbone fast-flap state")
+            .is_exempt(peer_ip)
+        {
+            log::info!(
+                "[{}] not blacklisting exempt peer {} ({})",
+                interface_name,
+                peer_ip,
+                reason
+            );
+            return None;
+        }
         recover_mutex_guard(&handle.peer_state, "backbone peer state")
             .blacklist(peer_ip, capped_duration, reason)
             .then_some(capped_duration)

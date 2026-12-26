@@ -107,6 +107,77 @@ fn file_blocked_ipv4_matches_its_ipv4_mapped_form() {
 }
 
 #[test]
+fn exempt_ips_file_uses_the_blocked_ips_format() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(read_exempt_ips_file(dir.path()).is_empty());
+    std::fs::write(
+        dir.path().join("exempt_ips"),
+        "# monitoring\n203.0.113.7\n198.51.100.0/24\n 2001:DB8::1\n",
+    )
+    .unwrap();
+    let expected: Vec<IpAddr> = ["203.0.113.7", "2001:db8::1"]
+        .iter()
+        .map(|ip| ip.parse().unwrap())
+        .collect();
+    assert_eq!(read_exempt_ips_file(dir.path()), expected);
+    assert!(read_blocked_ips_file(dir.path()).is_empty());
+}
+
+#[test]
+fn exempt_ip_is_never_fast_flap_blocked_but_the_blocked_ips_file_wins() {
+    let mut monitor = BackboneFastFlapMonitor::new();
+    let config = test_fast_flap_config();
+    let now = Instant::now();
+    let exempt: IpAddr = "203.0.113.7".parse().unwrap();
+    let mapped: IpAddr = "::ffff:203.0.113.7".parse().unwrap();
+    let other: IpAddr = "203.0.113.8".parse().unwrap();
+    monitor.load_exempt([exempt]);
+    for _ in 0..=config.grace {
+        for ip in [exempt, mapped] {
+            assert!(monitor
+                .record_disconnect(ip, Duration::from_secs(1), &config, now)
+                .is_none());
+        }
+        monitor.record_disconnect(other, Duration::from_secs(1), &config, now);
+    }
+    assert!(!monitor.is_blocked(exempt, &config, now));
+    assert!(!monitor.is_blocked(mapped, &config, now));
+    assert!(monitor.is_blocked(other, &config, now));
+
+    monitor.load_static_blocked([exempt]);
+    assert!(monitor.is_blocked(exempt, &config, now));
+}
+
+#[test]
+fn exempt_ip_can_keep_reconnecting_to_a_backbone_listener() {
+    let port = find_free_port();
+    let (tx, rx) = crate::event::channel();
+    let next_id = Arc::new(AtomicU64::new(9800));
+    let mut config = make_server_config(port, 97, None, None, None, BackboneAbuseConfig::default());
+    config.fast_flap = test_fast_flap_config();
+    lock_or_recover(&config.fast_flap_state, "test fast-flap state")
+        .load_exempt(["127.0.0.1".parse::<IpAddr>().unwrap()]);
+
+    start(config, tx, Arc::clone(&next_id)).unwrap();
+    thread::sleep(Duration::from_millis(50));
+
+    // The sixth short connection would block any other address.
+    for _ in 0..8 {
+        let client = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+        let mut client = Some(client);
+        loop {
+            match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
+                Event::InterfaceUp(_, _, _) => drop(client.take()),
+                Event::InterfaceDown(_) => break,
+                Event::BackbonePeerPenalty { .. } => panic!("exempt peer was penalised"),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(next_id.load(Ordering::Relaxed), 9808);
+}
+
+#[test]
 fn backbone_blocked_ips_file_rejects_before_allocating_interface() {
     let port = find_free_port();
     let (tx, rx) = crate::event::channel();
