@@ -409,15 +409,15 @@ pub const UNUSED_PATH_LINGER: f64 = 6300.0;
 /// Linger time for never-used paths on leaf instances (12 minutes).
 pub const UNUSED_PATH_LINGER_LEAF: f64 = 720.0;
 
-/// Largest target for the pool of never-used paths; never-used paths beyond
-/// it are culled (upstream 023849ed).
+/// Largest target for the pool of never-used paths, in destinations (all of a
+/// destination's paths count once); never-used destinations beyond it are culled (upstream 023849ed).
 pub const PATH_POOL_UNUSED_MAX: usize = 1536;
 
 /// Smallest target for the pool of never-used paths.
 pub const PATH_POOL_UNUSED_MIN: usize = 512;
 
-/// Once more paths than this are in use, the never-used pool target shrinks
-/// by one per extra used path, down to `PATH_POOL_UNUSED_MIN`.
+/// Once more destinations than this are in use, the never-used pool target
+/// shrinks by one per extra used destination, down to `PATH_POOL_UNUSED_MIN`.
 pub const PATH_POOL_USED_TARGET: usize = 2048;
 
 /// How often the periodic table cull trims the never-used path pool

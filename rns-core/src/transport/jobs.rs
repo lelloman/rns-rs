@@ -191,12 +191,18 @@ fn is_slow_interface(
 /// Never-used paths expire after `unused_path_linger`, multiplied by
 /// `PATH_SLOW_LINGER_FACTOR` on slow interfaces, where paths are expensive to
 /// relearn. With `pool` given, the never-used pool is trimmed to its target:
-/// entries on fast interfaces are removed before entries on slow ones, each
+/// destinations on fast interfaces are removed before those on slow ones, each
 /// group ordered by expiry ascending so the earliest-expiring ones go first,
 /// then by destination hash as upstream's sort key does (Transport.py:1202,
 /// 1226). Removing the newest entries instead would keep stale paths and
 /// discard fresh ones. Without `pool` the pool is left as it is, as upstream
 /// does on passes where its pool check is not due.
+///
+/// The pool counts destinations, as upstream's table with one path each does,
+/// not the alternative paths stored beside the primary: counting those would
+/// divide the pool by `max_paths_per_destination`. A destination with any used
+/// path is in use, and one trimmed from the pool loses all its paths. It ranks
+/// by its latest-expiring path, and as slow if any of its paths is.
 pub fn cull_path_table(
     path_table: &mut alloc::collections::BTreeMap<[u8; 16], super::tables::PathSet>,
     interfaces: &alloc::collections::BTreeMap<InterfaceId, super::types::InterfaceInfo>,
@@ -205,17 +211,17 @@ pub fn cull_path_table(
     pool: Option<UnusedPoolLimits>,
     hop_limiter: u8,
 ) -> usize {
-    // Upstream counts used paths over the whole table before removing stale
-    // ones, and sizes the never-used pool from that count.
+    // Upstream counts used destinations over the whole table before removing
+    // stale ones, and sizes the never-used pool from that count.
     let unused_pool_target = pool.map(|pool| {
         let used_count = path_table
             .values()
-            .map(|ps| ps.iter().filter(|p| p.used != 0.0).count())
-            .sum();
+            .filter(|ps| ps.iter().any(|p| p.used != 0.0))
+            .count();
         pool.target(used_count)
     });
     let mut culled = 0usize;
-    let mut unused: alloc::vec::Vec<(u8, f64, [u8; 16], [u8; 16])> = alloc::vec::Vec::new();
+    let mut unused: alloc::vec::Vec<(u8, f64, [u8; 16])> = alloc::vec::Vec::new();
     for (dest_hash, ps) in path_table.iter_mut() {
         let before = ps.len();
         ps.retain(|p| {
@@ -239,29 +245,27 @@ pub fn cull_path_table(
         if unused_pool_target.is_none() {
             continue;
         }
-        for path in ps.iter() {
-            if path.used == 0.0 {
-                let slow = u8::from(is_slow_interface(interfaces, &path.receiving_interface));
-                unused.push((slow, path.expires, *dest_hash, path.next_hop));
-            }
+        if ps.is_empty() || ps.iter().any(|p| p.used != 0.0) {
+            continue;
         }
+        let slow = ps
+            .iter()
+            .any(|p| is_slow_interface(interfaces, &p.receiving_interface));
+        let expires = ps.iter().map(|p| p.expires).fold(f64::MIN, f64::max);
+        unused.push((u8::from(slow), expires, *dest_hash));
     }
     let unused_pool_target = unused_pool_target.unwrap_or(usize::MAX);
     if unused.len() > unused_pool_target {
         let remove_count = unused.len() - unused_pool_target;
-        // Upstream sorts (slow, expiry, destination hash) tuples; the next
-        // hop orders the paths of one destination.
+        // Upstream sorts (slow, expiry, destination hash) tuples.
         unused.sort_unstable_by(|a, b| {
             a.0.cmp(&b.0)
                 .then_with(|| a.1.total_cmp(&b.1))
                 .then_with(|| a.2.cmp(&b.2))
-                .then_with(|| a.3.cmp(&b.3))
         });
-        for (_, _, dest_hash, next_hop) in unused.into_iter().take(remove_count) {
-            if let Some(ps) = path_table.get_mut(&dest_hash) {
-                let before = ps.len();
-                ps.retain(|p| p.next_hop != next_hop);
-                culled += before - ps.len();
+        for (_, _, dest_hash) in unused.into_iter().take(remove_count) {
+            if let Some(ps) = path_table.remove(&dest_hash) {
+                culled += ps.len();
             }
         }
     }
@@ -276,15 +280,15 @@ pub fn cull_path_table(
 }
 
 /// The bounds on the pool of never-used paths (upstream 023849ed): its
-/// target is `max` until more than `used_target` paths are in use, then
-/// shrinks by one per extra used path, down to `min`.
+/// target is `max` until more than `used_target` destinations are in use, then
+/// shrinks by one per extra used destination, down to `min`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnusedPoolLimits {
-    /// Largest target for the never-used pool.
+    /// Largest target for the never-used pool, in destinations.
     pub max: usize,
-    /// Smallest target for the never-used pool.
+    /// Smallest target for the never-used pool, in destinations.
     pub min: usize,
-    /// Number of used paths above which the target starts to shrink.
+    /// Number of used destinations above which the target starts to shrink.
     pub used_target: usize,
 }
 
@@ -296,7 +300,7 @@ impl UnusedPoolLimits {
         used_target: crate::constants::PATH_POOL_USED_TARGET,
     };
 
-    /// A target that does not depend on how many paths are in use.
+    /// A target that does not depend on how many destinations are in use.
     pub const fn fixed(target: usize) -> Self {
         Self {
             max: target,
@@ -305,7 +309,7 @@ impl UnusedPoolLimits {
         }
     }
 
-    /// The never-used pool target with `used_count` paths in use.
+    /// The never-used pool target with `used_count` destinations in use.
     pub fn target(&self, used_count: usize) -> usize {
         let trim = used_count.saturating_sub(self.used_target);
         self.min.max(self.max.saturating_sub(trim))
@@ -836,6 +840,127 @@ mod tests {
         assert!(table.is_empty());
     }
 
+    /// A destination with one path per `(expires, used, interface)`, each
+    /// through its own next hop.
+    fn paths_of_destination(paths: &[(f64, f64, u64)]) -> PathSet {
+        let mut set: Option<PathSet> = None;
+        for (index, (expires, used, interface)) in paths.iter().enumerate() {
+            let entry = PathEntry {
+                timestamp: 100.0,
+                next_hop: [index as u8 + 1; 16],
+                hops: index as u8 + 1,
+                expires: *expires,
+                random_blobs: Vec::new(),
+                receiving_interface: InterfaceId(*interface),
+                packet_hash: [0; 32],
+                announce_raw: None,
+                used: *used,
+            };
+            match set.as_mut() {
+                Some(set) => set.upsert(entry),
+                None => set = Some(PathSet::from_single(entry, paths.len())),
+            }
+        }
+        set.unwrap()
+    }
+
+    fn cull_to_pool(table: &mut BTreeMap<[u8; 16], PathSet>, pool: UnusedPoolLimits) -> usize {
+        let mut interfaces = BTreeMap::new();
+        interfaces.insert(InterfaceId(1), make_interface_info(1));
+        interfaces.insert(
+            InterfaceId(2),
+            InterfaceInfo {
+                bitrate: Some(crate::constants::PATH_SLOW_BITRATE - 1),
+                ..make_interface_info(2)
+            },
+        );
+        cull_path_table(
+            table,
+            &interfaces,
+            200.0,
+            crate::constants::UNUSED_PATH_LINGER,
+            Some(pool),
+            crate::constants::HOP_LIMITER,
+        )
+    }
+
+    /// A relay with four paths per destination kept a quarter as many
+    /// never-used destinations as one with a single path.
+    #[test]
+    fn never_used_pool_counts_destinations_whatever_their_alternatives() {
+        for paths_per_destination in [1usize, 2, 4] {
+            let mut table = BTreeMap::new();
+            for index in 0..10u8 {
+                let expires = 1000.0 + f64::from(index);
+                table.insert(
+                    [index; 16],
+                    paths_of_destination(&alloc::vec![(expires, 0.0, 1); paths_per_destination]),
+                );
+            }
+            let culled = cull_to_pool(&mut table, UnusedPoolLimits::fixed(6));
+            assert_eq!(culled, 4 * paths_per_destination);
+            let kept: Vec<u8> = table.keys().map(|key| key[0]).collect();
+            assert_eq!(kept, vec![4, 5, 6, 7, 8, 9]);
+            assert!(table.values().all(|set| set.len() == paths_per_destination));
+        }
+    }
+
+    #[test]
+    fn alternatives_of_a_used_destination_are_outside_the_never_used_pool() {
+        let mut table = BTreeMap::new();
+        table.insert(
+            [0x01; 16],
+            paths_of_destination(&[(1000.0, 150.0, 1), (1000.0, 0.0, 1)]),
+        );
+        table.insert([0x02; 16], paths_of_destination(&[(2000.0, 0.0, 1)]));
+        assert_eq!(cull_to_pool(&mut table, UnusedPoolLimits::fixed(0)), 1);
+        assert_eq!(table.len(), 1);
+        assert_eq!(table[&[0x01; 16]].len(), 2);
+    }
+
+    #[test]
+    fn used_destinations_shrink_the_pool_once_each() {
+        let limits = UnusedPoolLimits {
+            max: 3,
+            min: 0,
+            used_target: 1,
+        };
+        let mut table = BTreeMap::new();
+        // Two destinations in use, over four used paths: one above the target.
+        for dest in [0x01, 0x02] {
+            table.insert(
+                [dest; 16],
+                paths_of_destination(&[(1000.0, 150.0, 1), (1000.0, 150.0, 1)]),
+            );
+        }
+        for dest in [0x03, 0x04, 0x05] {
+            table.insert([dest; 16], paths_of_destination(&[(1000.0, 0.0, 1)]));
+        }
+        assert_eq!(cull_to_pool(&mut table, limits), 1);
+        assert!(!table.contains_key(&[0x03; 16]));
+        assert_eq!(table.len(), 4);
+    }
+
+    #[test]
+    fn never_used_destinations_rank_by_their_latest_expiry_and_slowest_interface() {
+        let mut table = BTreeMap::new();
+        // Its first path expires first of all, its second last.
+        table.insert(
+            [0x01; 16],
+            paths_of_destination(&[(500.0, 0.0, 1), (3000.0, 0.0, 1)]),
+        );
+        table.insert([0x02; 16], paths_of_destination(&[(2000.0, 0.0, 1)]));
+        // Expires early, but one path is over a slow interface.
+        table.insert(
+            [0x03; 16],
+            paths_of_destination(&[(600.0, 0.0, 1), (600.0, 0.0, 2)]),
+        );
+        assert_eq!(cull_to_pool(&mut table, UnusedPoolLimits::fixed(2)), 1);
+        assert!(!table.contains_key(&[0x02; 16]));
+        assert_eq!(cull_to_pool(&mut table, UnusedPoolLimits::fixed(1)), 2);
+        assert!(table.contains_key(&[0x03; 16]));
+    }
+
     fn path_with_usage(timestamp: f64, expires: f64, used: f64) -> super::super::tables::PathSet {
         super::super::tables::PathSet::from_single(
             PathEntry {
@@ -1362,10 +1487,10 @@ mod tests {
     /// The cull count covers paths removed from a destination that keeps
     /// other paths.
     #[test]
-    fn unused_pool_cull_counts_paths_removed_from_a_remaining_set() {
+    fn cull_counts_paths_removed_from_a_remaining_set() {
         let mut interfaces = BTreeMap::new();
         interfaces.insert(InterfaceId(1), make_interface_info(1));
-        let mut set = path_with_usage(100.0, 1000.0, 0.0);
+        let mut set = path_with_usage(100.0, 150.0, 0.0);
         let mut second = set.primary().unwrap().clone();
         second.next_hop = [0x01; 16];
         second.expires = 3000.0;
