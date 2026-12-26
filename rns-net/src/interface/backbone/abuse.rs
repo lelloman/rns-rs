@@ -73,6 +73,10 @@ pub(crate) struct BackboneFastFlapMonitor {
     /// fast-flap table with a flap time 1000 years ahead; here they are
     /// permanent entries that never expire.
     static_blocked: HashSet<IpAddr>,
+    /// Addresses from the `exempt_ips` file (rns-rs only): their flaps are
+    /// not recorded and penalties set through management are refused. The
+    /// `blocked_ips` file still blocks them.
+    exempt: HashSet<IpAddr>,
 }
 
 impl BackboneFastFlapMonitor {
@@ -82,7 +86,8 @@ impl BackboneFastFlapMonitor {
     }
 
     /// Record a disconnect of `peer_ip` after `connected_for`. `None` when
-    /// fast-flap blocking is off or the connection lasted the threshold or longer.
+    /// fast-flap blocking is off, the connection lasted the threshold or longer,
+    /// or the address is exempt.
     pub(crate) fn record_disconnect(
         &mut self,
         peer_ip: IpAddr,
@@ -90,7 +95,10 @@ impl BackboneFastFlapMonitor {
         config: &BackboneFastFlapConfig,
         now: Instant,
     ) -> Option<FastFlapRecord> {
-        if !config.enabled || connected_for >= config.connection_threshold {
+        if !config.enabled
+            || connected_for >= config.connection_threshold
+            || self.is_exempt(peer_ip)
+        {
             return None;
         }
 
@@ -132,6 +140,17 @@ impl BackboneFastFlapMonitor {
     pub(crate) fn load_static_blocked(&mut self, ips: impl IntoIterator<Item = IpAddr>) {
         self.static_blocked
             .extend(ips.into_iter().map(|ip| ip.to_canonical()));
+    }
+
+    /// Add addresses from the `exempt_ips` file.
+    pub(crate) fn load_exempt(&mut self, ips: impl IntoIterator<Item = IpAddr>) {
+        self.exempt
+            .extend(ips.into_iter().map(|ip| ip.to_canonical()));
+    }
+
+    /// Whether the `exempt_ips` file exempts `peer_ip` from automatic blocking.
+    pub(crate) fn is_exempt(&self, peer_ip: IpAddr) -> bool {
+        self.exempt.contains(&peer_ip.to_canonical())
     }
 
     /// Whether the `blocked_ips` file blocks `peer_ip` on a listener with
@@ -249,14 +268,23 @@ impl BackboneFastFlapMonitor {
 /// with `#` skipped, anything else ignored. A missing file blocks nothing;
 /// an unreadable one is logged and blocks nothing.
 pub(crate) fn read_blocked_ips_file(config_dir: &std::path::Path) -> Vec<IpAddr> {
-    let path = config_dir.join("blocked_ips");
+    read_ip_list_file(&config_dir.join("blocked_ips"), "blocked")
+}
+
+/// The addresses in `<config dir>/exempt_ips` (rns-rs only), in the format
+/// of [`read_blocked_ips_file`].
+pub(crate) fn read_exempt_ips_file(config_dir: &std::path::Path) -> Vec<IpAddr> {
+    read_ip_list_file(&config_dir.join("exempt_ips"), "exempt")
+}
+
+fn read_ip_list_file(path: &std::path::Path, kind: &str) -> Vec<IpAddr> {
     if !path.is_file() {
         return Vec::new();
     }
-    let text = match std::fs::read_to_string(&path) {
+    let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) => {
-            log::error!("Error while loading blocked IP list: {}", error);
+            log::error!("Error while loading {} IP list: {}", kind, error);
             return Vec::new();
         }
     };
@@ -279,6 +307,16 @@ pub(crate) fn load_blocked_ips_file(config_dir: &std::path::Path) {
     if !ips.is_empty() {
         lock_or_recover(&shared_fast_flap_monitor(), "backbone fast-flap state")
             .load_static_blocked(ips);
+    }
+}
+
+/// Exempt the addresses in `<config dir>/exempt_ips` from automatic blocking
+/// on every Backbone listener of this process.
+pub(crate) fn load_exempt_ips_file(config_dir: &std::path::Path) {
+    let ips = read_exempt_ips_file(config_dir);
+    if !ips.is_empty() {
+        log::info!("Loaded {} IPs exempt from automatic blocking", ips.len());
+        lock_or_recover(&shared_fast_flap_monitor(), "backbone fast-flap state").load_exempt(ips);
     }
 }
 
