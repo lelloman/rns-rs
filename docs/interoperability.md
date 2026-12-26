@@ -124,6 +124,10 @@ alternative paths:
   in `storage/accepted_emissions`, a file of rns-rs's own that Python
   ignores, so a restart does not let old announces back in.
 
+Upstream's limit on never-used paths (1536, fewer once more than 2048 are in
+use) counts destinations, however many alternative paths each has, in both
+modes. A destination trimmed for it loses all its paths.
+
 `unresponsive_path_recovery = upstream` decides every path update as
 upstream does, against the destination's primary path, and an accepted
 announce replaces that path whatever its next hop, keeping the replaced
