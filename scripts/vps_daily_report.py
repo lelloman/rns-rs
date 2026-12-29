@@ -676,6 +676,46 @@ echo "LXMFMEM=$(grep -a LXMFMEM {shlex.quote(log_path)} 2>/dev/null | tail -n 1)
     return lxmf
 
 
+def log_counts_script(config_dir: str, processes: dict[str, dict[str, object]]) -> str:
+    """Shell script counting sidecar log messages of the last 24 hours.
+
+    rns-server writes its children's output to one file per process, not to the
+    journal. Each line starts with a Unix timestamp. Rotated files are read too.
+    A log that is missing or unreadable gives -1 (unknown); a sidecar that does
+    not run on the node has nothing to count.
+    """
+
+    def logs(*names: str) -> str:
+        paths = [
+            processes[name].get("durable_log_path")
+            or f"{config_dir.rstrip('/')}/logs/{name}.log"
+            for name in names
+            if name in processes
+        ]
+        return " ".join(shlex.quote(str(path)) for path in paths)
+
+    return f"""
+set -uo pipefail
+cutoff=$(( $(date +%s) - 86400 ))
+count_log() {{
+  local pattern="$1" log file files=()
+  shift
+  for log in "$@"; do
+    [ -r "$log" ] || {{ echo -1; return; }}
+    for file in "$log" "$log".[0-9]*; do
+      if [ -e "$file" ] && [ "$(stat -c %Y "$file")" -ge "$cutoff" ]; then files+=("$file"); fi
+    done
+  done
+  [ "${{#files[@]}}" -gt 0 ] || {{ echo 0; return; }}
+  timeout 180s awk -v cutoff="$cutoff" -v pattern="$pattern" \
+    '$1 + 0 >= cutoff && index($0, pattern) {{ n++ }} END {{ print n + 0 }}' "${{files[@]}}" || echo -1
+}}
+echo "PROVIDER_DROPPED_24H=$(count_log 'provider bridge dropped' {logs('rns-statsd')})"
+echo "PROVIDER_DISCONNECTED_24H=$(count_log 'provider bridge disconnected' {logs('rns-statsd', 'rns-sentineld')})"
+echo "IDLE_TIMEOUT_24H=$(count_log 'repeated idle timeouts' {logs('rns-sentineld')})"
+"""
+
+
 def classify(snapshot: dict[str, object]) -> str:
     statsd_expected = bool(snapshot.get("child_rns_statsd_present"))
     sentineld_expected = bool(snapshot.get("child_rns_sentineld_present"))
@@ -690,10 +730,10 @@ def classify(snapshot: dict[str, object]) -> str:
         and snapshot["rpc_listener_present"]
         and snapshot["control_listener_present"]
     )
-    bridge_ok = (
-        snapshot["provider_bridge_dropped_24h"] == 0
-        and snapshot["provider_bridge_disconnected_24h"] == 0
-    )
+    # Disconnects are reported but do not degrade the node: both sidecars
+    # reconnect by themselves. If rns-statsd does not, the packet counters go
+    # stale, which the packet freshness age shows.
+    bridge_ok = snapshot["provider_bridge_dropped_24h"] == 0
     traffic_ok = snapshot["announce_24h"] > 0
     public_interfaces_total = int(snapshot.get("public_interfaces_total") or 0)
     public_interfaces_up = int(snapshot.get("public_interfaces_up") or 0)
@@ -779,38 +819,7 @@ echo "ESTABLISHED_4242=$(ss -tn state established | awk '$4 ~ /:4242$/ || $5 ~ /
     }
     process_names = set(processes)
 
-    journal_counts = parse_kv(
-        run_ssh(
-            ssh_host,
-            r"""
-set -euo pipefail
-count_journal() {
-  local pattern="$1"
-  local output
-  local status
-  set +e
-  output=$(timeout 180s journalctl -u rns-server --since '24 hours ago' --no-pager --grep "$pattern" -q 2>/dev/null)
-  status=$?
-  set -e
-  case "$status" in
-    0|1)
-      if [ -n "$output" ]; then
-        printf '%s\n' "$output" | wc -l
-      else
-        printf '0\n'
-      fi
-      ;;
-    *)
-      printf -- '-1\n'
-      ;;
-  esac
-}
-echo "PROVIDER_DROPPED_24H=$(count_journal 'provider bridge dropped')"
-echo "PROVIDER_DISCONNECTED_24H=$(count_journal 'provider bridge disconnected')"
-echo "IDLE_TIMEOUT_24H=$(count_journal 'repeated idle timeouts')"
-""",
-        )
-    )
+    log_counts = parse_kv(run_ssh(ssh_host, log_counts_script(config_dir, processes)))
     memstats = parse_memstats(
         run_ssh(
             ssh_host,
@@ -945,11 +954,9 @@ ORDER BY packet_type, direction;
         "blacklist_connected_entries": sum(
             1 for row in blacklist if row.get("connected_count", 0) > 0
         ),
-        "provider_bridge_dropped_24h": int(journal_counts["PROVIDER_DROPPED_24H"]),
-        "provider_bridge_disconnected_24h": int(
-            journal_counts["PROVIDER_DISCONNECTED_24H"]
-        ),
-        "idle_timeout_events_24h": int(journal_counts["IDLE_TIMEOUT_24H"]),
+        "provider_bridge_dropped_24h": int(log_counts["PROVIDER_DROPPED_24H"]),
+        "provider_bridge_disconnected_24h": int(log_counts["PROVIDER_DISCONNECTED_24H"]),
+        "idle_timeout_events_24h": int(log_counts["IDLE_TIMEOUT_24H"]),
         "announce_total": int(ann_rows[0]),
         "announce_latest_utc": f"{ann_rows[1]} UTC" if ann_rows[1] else None,
         "announce_1h": int(ann_rows[2]),

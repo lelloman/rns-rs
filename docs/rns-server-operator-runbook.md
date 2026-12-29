@@ -393,6 +393,13 @@ restarts or reconfigures a node.
 A stored value of `-1`, shown as `unknown`, means a remote query failed or
 timed out. It is never a valid zero.
 
+Provider drops, provider disconnects and idle timeouts are counted in the
+process logs of `rns-statsd` and `rns-sentineld`, including rotated files.
+Rows captured before 2026-12-30 always have 0 there, because the collector
+searched the journal, which does not contain these messages. A disconnect is
+reported but does not make a node `degraded`: the sidecars reconnect by
+themselves.
+
 Packet and byte totals cover the last 24 hours, by packet type and direction.
 They count observations on all interfaces, so they measure the traffic a node
 handled rather than unique end-user payload.

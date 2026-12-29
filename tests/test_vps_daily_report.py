@@ -3,9 +3,13 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import sqlite3
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 
 
@@ -13,8 +17,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from vps_daily_report import (  # noqa: E402
+    classify,
     classify_lxmf,
     ensure_schema,
+    log_counts_script,
+    parse_kv,
     parse_lxmfmem,
     parse_utc,
     pretty_duration,
@@ -196,6 +203,83 @@ class FreshnessRepairTests(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT packet_freshness_max_age_seconds FROM daily_checks WHERE capture_ts_utc='two'").fetchone()[0], 77)
         self.assertEqual(repair_packet_freshness_history(conn), 0)
 
+
+
+class LogCountTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.config_dir = pathlib.Path(directory.name) / "node dir"
+        self.logs = self.config_dir / "logs"
+        self.logs.mkdir(parents=True)
+
+    def write(self, name: str, *lines: tuple[int, str]) -> pathlib.Path:
+        path = self.logs / name
+        now = int(time.time())
+        path.write_text(
+            "".join(f"{now - age} [stderr] [x WARN  y] {text}\n" for age, text in lines)
+        )
+        return path
+
+    def count(self, *names: str, **paths: str) -> dict[str, str]:
+        processes = {name: {"durable_log_path": paths.get(name)} for name in names}
+        script = log_counts_script(str(self.config_dir), processes)
+        result = subprocess.run(
+            ["bash", "-c", script], check=True, capture_output=True, text=True
+        )
+        self.assertEqual(result.stderr, "")
+        return parse_kv(result.stdout)
+
+    def test_counts_recent_lines_in_active_and_rotated_logs(self) -> None:
+        disconnected = "provider bridge disconnected: failed to fill whole buffer"
+        idle = "blacklisting 192.0.2.1 on Public for 60s (level 1): repeated idle timeouts"
+        self.write("rns-statsd.log", (90000, disconnected), (60, disconnected), (5, "flushed"))
+        self.write("rns-statsd.log.1", (90000, disconnected), (3600, disconnected))
+        old = self.write("rns-statsd.log.2", (100, disconnected))
+        os.utime(old, (time.time() - 90000,) * 2)
+        self.write("rns-sentineld.log", (90000, idle), (50, idle), (40, idle), (30, disconnected))
+        self.assertEqual(
+            self.count("rnsd", "rns-statsd", "rns-sentineld"),
+            {
+                "PROVIDER_DROPPED_24H": "0",
+                "PROVIDER_DISCONNECTED_24H": "3",
+                "IDLE_TIMEOUT_24H": "2",
+            },
+        )
+
+    def test_uses_the_log_path_the_node_reports(self) -> None:
+        path = self.write("elsewhere.log", (10, "provider bridge dropped 7 event(s)"))
+        counts = self.count("rns-statsd", **{"rns-statsd": str(path)})
+        self.assertEqual(counts["PROVIDER_DROPPED_24H"], "1")
+
+    def test_missing_log_is_unknown_and_absent_sidecar_is_zero(self) -> None:
+        counts = self.count("rns-statsd")
+        self.assertEqual(counts["PROVIDER_DROPPED_24H"], "-1")
+        self.assertEqual(counts["PROVIDER_DISCONNECTED_24H"], "-1")
+        self.assertEqual(counts["IDLE_TIMEOUT_24H"], "0")
+
+
+class HealthTests(unittest.TestCase):
+    def health(self, **overrides: int) -> str:
+        snapshot: dict[str, object] = {
+            "rns_server_active": 1,
+            "child_rnsd_ready": 1,
+            "public_listener_present": 1,
+            "rpc_listener_present": 1,
+            "control_listener_present": 1,
+            "provider_bridge_dropped_24h": 0,
+            "provider_bridge_disconnected_24h": 0,
+            "idle_timeout_events_24h": 0,
+            "announce_24h": 1,
+        }
+        return classify(snapshot | overrides)
+
+    def test_a_recovered_disconnect_does_not_degrade_the_node(self) -> None:
+        self.assertEqual(self.health(provider_bridge_disconnected_24h=1), "healthy")
+        self.assertEqual(self.health(provider_bridge_dropped_24h=1), "degraded")
+        self.assertEqual(
+            self.health(idle_timeout_events_24h=1), "healthy_with_blacklist_pressure"
+        )
 
 
 def lxmf_row(**overrides: object) -> dict[str, object]:
