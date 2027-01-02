@@ -15,6 +15,8 @@ on:
       - ".github/workflows/rustsec.yml"
   schedule:
     - cron: "17 4 * * 1"
+  # Started by esp32-lockfile-update.yml for its pull request.
+  workflow_dispatch:
 
 permissions:
   contents: read

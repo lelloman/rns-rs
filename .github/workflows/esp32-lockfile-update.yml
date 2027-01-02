@@ -1,0 +1,86 @@
+name: ESP32 lockfile update
+
+# Weekly `cargo update` of rns-esp32/Cargo.lock, opened as a pull request.
+# Dependabot cannot do it: it runs cargo inside rns-esp32/, where
+# rust-toolchain.toml selects the `esp` toolchain, which it does not have.
+#
+# Needs the repository setting "Allow GitHub Actions to create and approve
+# pull requests" (Settings > Actions > General).
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esp32-lockfile-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update rns-esp32/Cargo.lock
+    # A manual run from another branch would propose that branch's commits.
+    if: ${{ github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the update branch
+      pull-requests: write # open the pull request
+      actions: write # start CI on the branch
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@1.96.0
+
+      # Run from the repository root: rns-esp32/rust-toolchain.toml selects the
+      # Espressif toolchain, which is not needed to resolve the lock file.
+      - name: Update the lock file
+        run: |
+          set -o pipefail
+          cargo update --manifest-path rns-esp32/Cargo.toml 2>&1 | tee "$RUNNER_TEMP/update.txt"
+          cargo metadata --locked --manifest-path rns-esp32/Cargo.toml --format-version 1 > /dev/null
+
+      - name: Open or refresh the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: automation/esp32-lockfile
+        run: |
+          if git diff --quiet -- rns-esp32/Cargo.lock; then
+            echo "rns-esp32/Cargo.lock is already up to date"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "build(deps): update rns-esp32/Cargo.lock" -- rns-esp32/Cargo.lock
+          # The branch belongs to this workflow and is rebuilt from master.
+          git push --force origin "$BRANCH"
+
+          {
+            echo "Weekly \`cargo update\` of \`rns-esp32/Cargo.lock\`. Each run rebuilds this branch from master, so do not add commits to it."
+            echo
+            echo '```'
+            grep -E '^ +(Updating|Adding|Removing|Downgrading) .* v[0-9]' "$RUNNER_TEMP/update.txt" || true
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+
+          number=$(gh pr list --head "$BRANCH" --base master --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base master --head "$BRANCH" \
+              --title "build(deps): update rns-esp32/Cargo.lock" \
+              --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+          # A push or pull request made with the workflow token does not start
+          # other workflows; a dispatch does, and its checks show on the
+          # pull request because they are attached to the same commit.
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh workflow run rustsec.yml --ref "$BRANCH"
