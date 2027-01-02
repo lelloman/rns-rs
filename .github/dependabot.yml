@@ -5,6 +5,11 @@ updates:
     schedule:
       interval: weekly
     versioning-strategy: lockfile-only
+    ignore:
+      # rns-tun-android needs the `getrandom` feature, which newer rand_core
+      # releases no longer have; trying them fails the whole update run.
+      - dependency-name: rand_core
+        versions: [">=0.7"]
 
   - package-ecosystem: cargo
     directory: "/rns-esp32"
