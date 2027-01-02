@@ -156,7 +156,9 @@ The operator scripts have their own tests, run by CI with
 | Mutants (rns-core) | Weekly mutation testing of `rns-core`, a report rather than a gate |
 
 Workflows live in `.github/workflows/`: `ci.yml`, `rustsec.yml`, `fuzz.yml`,
-`nightly.yml` (Coverage, Miri, Mutants) and `esp32-release.yml`.
+`nightly.yml` (Coverage, Miri, Mutants), `esp32-release.yml` and
+`esp32-lockfile-update.yml` (a weekly pull request with `cargo update` for
+`rns-esp32/Cargo.lock`, which Dependabot cannot update).
 
 ### Which jobs a pull request runs
 

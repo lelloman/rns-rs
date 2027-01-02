@@ -11,11 +11,8 @@ updates:
       - dependency-name: rand_core
         versions: [">=0.7"]
 
-  - package-ecosystem: cargo
-    directory: "/rns-esp32"
-    schedule:
-      interval: weekly
-    versioning-strategy: lockfile-only
+  # rns-esp32/Cargo.lock is updated by workflows/esp32-lockfile-update.yml:
+  # Dependabot does not have the toolchain rns-esp32 selects.
 
   - package-ecosystem: github-actions
     directory: "/"
