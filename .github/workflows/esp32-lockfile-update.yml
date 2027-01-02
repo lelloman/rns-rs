@@ -44,10 +44,6 @@ jobs:
           set -o pipefail
           # No color codes: the list goes into the pull request description.
           cargo update --color never --manifest-path rns-esp32/Cargo.toml 2>&1 | tee "$RUNNER_TEMP/update.txt"
-          # Hold libc: 0.2.192 makes wchar_t 16 bits on xtensa ESP-IDF, and
-          # esp-idf-sys 0.38 fails to compile unless it is 32. Drop this line
-          # when moving to an esp-idf-sys that accepts the newer libc.
-          cargo update --color never --manifest-path rns-esp32/Cargo.toml -p libc --precise 0.2.189 2>&1 | tee -a "$RUNNER_TEMP/update.txt"
           cargo metadata --locked --manifest-path rns-esp32/Cargo.toml --format-version 1 > /dev/null
 
       - name: Open or refresh the pull request

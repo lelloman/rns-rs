@@ -13,6 +13,7 @@ firmware = [
     "dep:esp-idf-hal",
     "dep:esp-idf-svc",
     "dep:esp-idf-sys",
+    "dep:libc",
     "dep:ssd1306",
     "rns-crypto/espidf",
 ]
@@ -24,6 +25,10 @@ rns-crypto = { path = "../rns-crypto", default-features = false, features = ["st
 esp-idf-sys = { version = "0.38", optional = true }
 esp-idf-svc = { version = "0.53", optional = true }
 esp-idf-hal = { version = "0.47", optional = true }
+# Not used directly: holds back libc, which from 0.2.192 makes wchar_t 16 bits
+# on xtensa ESP-IDF, where esp-idf-sys 0.38 fails to compile unless it is 32.
+# Drop it when moving to an esp-idf-sys that accepts the newer libc.
+libc = { version = "=0.2.189", optional = true }
 
 log = "0.4"
 ssd1306 = { version = "0.10", optional = true }

@@ -1417,6 +1417,7 @@ dependencies = [
  "esp-idf-hal",
  "esp-idf-svc",
  "esp-idf-sys",
+ "libc",
  "log",
  "rns-core",
  "rns-crypto",
