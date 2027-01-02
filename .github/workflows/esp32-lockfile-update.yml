@@ -42,7 +42,8 @@ jobs:
       - name: Update the lock file
         run: |
           set -o pipefail
-          cargo update --manifest-path rns-esp32/Cargo.toml 2>&1 | tee "$RUNNER_TEMP/update.txt"
+          # No color codes: the list goes into the pull request description.
+          cargo update --color never --manifest-path rns-esp32/Cargo.toml 2>&1 | tee "$RUNNER_TEMP/update.txt"
           cargo metadata --locked --manifest-path rns-esp32/Cargo.toml --format-version 1 > /dev/null
 
       - name: Open or refresh the pull request
